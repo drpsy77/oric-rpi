@@ -60,7 +60,10 @@ modifiés sur ces disquettes depuis l'installation précédente (référence :
 
 **Réglages du port dans circle-stdlib** : `sh preparer_circle.sh` (FatFs de
 Circle : `FF_FS_EXFAT 1` pour les clés USB en exFAT, `FF_USE_LABEL 1` ;
-seule modification de Circle, notée dans le script). À refaire sur un clone
+et `connect` de circle-newlib, qui ne garde plus le verrou de la table des
+fichiers pendant l'attente : `circle-patchs/socketio-connect.patch`, alors
+`make` dans circle-stdlib suffit, `libwlan.a` n'est pas refait ; seules
+modifications de circle-stdlib, notées dans le script). À refaire sur un clone
 neuf, avant `make` ; si elle est faite après, `make clean && make` (les
 structures de FatFs sont dans circle-newlib), pas besoin de `mrproper`.
 
@@ -222,7 +225,7 @@ activité la plus longue du cœur 0, MHz, °C, état du firmware),
 | `oric_machine.c/.h` | colle extraite de `main.c` de Phosphoric, API C opaque |
 | `disquette.c/.h` | réécriture des `.dsk` modifiés (pistes changées, 2 s après la dernière écriture) : relevé par le cœur 1 entre deux trames, lecture et écriture du fichier par le cœur 2 ; réécriture de LOCI par Phosphoric neutralisée (`--wrap`) |
 | `journal.cpp/.h` | journal en mémoire (verrou entre cœurs), écrit par le cœur 0 |
-| `netrelay.cpp/.h` | sockets et `_close` du cœur 1 exécutés par le cœur 0 (`--wrap`) |
+| `netrelay.cpp/.h` | sockets et `_close` du cœur 1 exécutés par le cœur 0 (`--wrap`) ; `connect`, `getaddrinfo` dans une tâche, avec délai |
 | `tftp.cpp/.h` | serveur TFTP de la carte SD (`tftp=`), tâche du cœur 0 |
 | `web.cpp/.h` | page web de la carte (`web=`) : liste, lecture, envoi, état, redémarrage |
 | `dav.cpp/.h` | serveur WebDAV de la carte (`dav=`) : liste, lecture, envoi, effacement, dossiers, déplacement, copie |
@@ -232,7 +235,7 @@ activité la plus longue du cœur 0, MHz, °C, état du firmware),
 | `mdns.cpp/.h` | mDNS : `nom.local` de la Pi, noms en `.local` des autres machines |
 | `phosphoric_stubs.c`, `newlib_compat.c`, `compat/ifaddrs.h` | cartes absentes ; `access`, `popen`, `getifaddrs` |
 | `main.cpp` | copie circle-stdlib |
-| `preparer_circle.sh` | réglages de FatFs dans circle-stdlib (exFAT, noms de volume) |
+| `preparer_circle.sh`, `circle-patchs/` | réglages de FatFs dans circle-stdlib (exFAT, noms de volume), `connect` de circle-newlib sans verrou pendant l'attente |
 | `installer_carte.sh`, `sauvegarde_disquettes.py` | installation sur la carte, sauvegarde des fichiers écrits sur l'Oric |
 | `carte.sh` | carte SD et clés USB de la Pi par le réseau, depuis la RPI 400 (liste, envoi vérifié, lecture, journal) |
 | `Makefile`, `sdcard/`, `README.md`, `SOURCES.md`, `docs/` | |
@@ -329,6 +332,32 @@ activité la plus longue du cœur 0, MHz, °C, état du firmware),
   cœur 0. Le cœur 0 appelle `mScheduler.Yield()` et `NetRelayService()` à
   chaque tour de boucle. Tout nouvel appel de circle-newlib depuis le cœur 1
   qui rendrait la main (`Yield`) doit être relayé.
+- **`connect` et `getaddrinfo` du cœur 1 dans une tâche du cœur 0**
+  (30/11/2026) : faits dans la boucle principale, ils l'arrêtaient le temps
+  de la réponse ; le 27/11, REMOTE relancé après REMOTE OFF, l'hôte n'a
+  jamais vu l'appel : plus de trames ni de clavier, courant coupé. Une tâche
+  par appel (`CRelayTask`), la boucle continue ; réponse au cœur 1 à la fin,
+  ou échec après 15 s (`connect`, ETIMEDOUT) ou 10 s (`getaddrinfo`) : le
+  modem répond NO CARRIER. L'Oric reste arrêté pendant l'appel, et le
+  clavier (Ctrl+Alt+Suppr) n'est lu qu'entre deux trames. Tâche abandonnée :
+  socket et résultat libérés à une demande suivante du cœur 1, quand il
+  attend (jamais pendant qu'il tourne : il ouvre lui-même des fichiers par
+  newlib) ; deux au plus, au-delà l'appel est refusé. Journal : « Relais :
+  connect fd N vers IP:port », durée et résultat, `close` des connexions
+  (octets reçus non lus). Page d'état : ligne « Relais du modem » (appel en
+  cours et depuis quand). **Pi figée les 04 et 05/12/2026** (appel vers
+  212.42.45.2:22, adresse muette) : le `connect` de circle-newlib gardait
+  le verrou tournant de sa table des fichiers (`ValidateAndExecute`,
+  `socketio.cpp`) pendant toute l'attente ; après l'abandon, le premier
+  `_open`, `_close` ou appel de socket du cœur 0 l'attendait sans rendre
+  la main, et la tâche qui le tenait ne tournait plus jamais. Corrigé dans
+  circle-newlib (`preparer_circle.sh`). Sans abandon (ancien noyau), un
+  appel vers une adresse muette arrête l'Oric jusqu'à ce que Circle renonce
+  (5 renvois du SYN, délai doublé depuis 3 s : quelques minutes, non
+  mesuré) : peut-être le blocage du 27/11. Autre défaut corrigé le 04/12 :
+  `WaitEmulationIdle` (page web, TFTP, WebDAV) attendait la fin de la trame
+  sans rendre la main alors que le cœur 1 attendait le relais
+  (`NetRelayPending` : elle rend la main).
 - Connexion TCP établie (`connect`, `accept`) : plus de relais pour les
   données. Le cœur 0 (`NetRelayService`) lit la socket dans une file de 8 Ko
   (seulement s'il y reste `FRAME_BUFFER_SIZE` : Circle rend un segment entier)

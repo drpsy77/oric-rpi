@@ -1,0 +1,26 @@
+diff --git a/libgloss/circle/socketio.cpp b/libgloss/circle/socketio.cpp
+index bc1ee00db..6086f3d94 100644
+--- a/libgloss/circle/socketio.cpp
++++ b/libgloss/circle/socketio.cpp
+@@ -491,8 +491,19 @@ extern "C" int bind(int socket, const struct sockaddr *address,
+ extern "C" int connect(int socket, const struct sockaddr *address,
+                        socklen_t address_len)
+ {
+-    return ValidateAndExecute(socket, [address, address_len](_CircleStdlib::CGlueIoSocket *glueIO)
+-                              { return glueIO->Connect(address, address_len); });
++    // [oric-rpi] The file table lock is only held for the lookup, not while
++    // Connect() blocks (several minutes for a silent host): a spin lock held
++    // by a blocked task stops any other task or core calling open(),
++    // close() or a socket function, forever if that caller is on core 0.
++    _CircleStdlib::CGlueIoSocket *glueIO = nullptr;
++    int const result = ValidateAndExecute(socket, [&glueIO](_CircleStdlib::CGlueIoSocket *found)
++                              { glueIO = found; return 0; });
++    if (result != 0)
++    {
++        return result;
++    }
++
++    return glueIO->Connect(address, address_len);
+ }
+ 
+ extern "C" int getpeername(int socket, struct sockaddr *address,

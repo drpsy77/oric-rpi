@@ -537,6 +537,14 @@ void CKernel::WebStatus (CString *pHTML)
 		      k->m_bModem ? ", modem de LOCI" : "");
 	pHTML->Append (Ligne);
 
+	if (k->m_bModem)
+	{
+		CString Relais;
+		NetRelayStatus (&Relais);
+		Ligne.Format ("<tr><th>Relais du modem</th><td>%s</td></tr>", (const char *) Relais);
+		pHTML->Append (Ligne);
+	}
+
 	Ligne.Format ("<tr><th>Processeur</th><td>%u MHz (maximum %u), %u °C</td></tr>",
 		      CMachineInfo::Get ()->GetClockRate (CLOCK_ID_ARM) / 1000000,
 		      k->m_CPUThrottle.GetMaxClockRate () / 1000000,
@@ -571,11 +579,21 @@ void CKernel::WebStatus (CString *pHTML)
 // Tâche TFTP (cœur 0) : attend que le cœur 1 ait fini sa trame. Il reste
 // arrêté tant que le cœur 0 ne demande pas la suivante, donc tant que la
 // tâche ne rend pas la main à l'ordonnanceur.
+// Si le cœur 1 attend le relais au milieu de sa trame (connect du modem :
+// 15 s au plus ; close), la trame ne finit qu'après la réponse, donnée par
+// la boucle principale et la pile réseau : la tâche leur rend la main,
+// sinon tout le cœur 0 s'arrête (Pi figée le 04/12/2026, page web demandée
+// pendant un appel sans réponse). Au retour, la trame est faite et la tâche
+// n'a pas rendu la main depuis.
 void CKernel::WaitEmulationIdle (void)
 {
 	while (s_pThis->m_nFramesDone != s_pThis->m_nFramesRequested)
 	{
 		// le cœur 1 calcule la trame (quelques ms)
+		if (NetRelayPending ())
+		{
+			s_pThis->mScheduler.Yield ();
+		}
 	}
 	DataMemBarrier ();
 }

@@ -63,7 +63,9 @@ elles ne marchent que sur le cœur 0. Sans modifier Phosphoric : relais dans le
 port, par l'option `--wrap` de l'éditeur de liens (`socket`, `connect`,
 `send`, `recv`, `poll`, `getaddrinfo`, `close`...). Chaque appel est passé au
 cœur 0, qui l'exécute et rend le résultat. Presque tout est non bloquant ;
-seule la composition (`ATDT`) arrête l'émulation le temps de la connexion TCP.
+seule la composition (`ATDT`) arrête l'émulation le temps de la connexion TCP
+(15 s au plus : `connect` et `getaddrinfo` sont faits dans une tâche du
+cœur 0, dont la boucle continue ; NO CARRIER après le délai, 30/11/2026).
 
 Une fois la connexion établie, les données ne sont plus relayées : l'ACIA,
 sans cadence (comme celle du vrai LOCI, `modemcadence=1` pour la cadence de

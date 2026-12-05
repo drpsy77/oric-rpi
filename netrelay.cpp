@@ -23,16 +23,21 @@
 //
 #include "netrelay.h"
 #include "mdns.h"
+#include "journal.h"
 
 #include <circle/multicore.h>
 #include <circle/netdevice.h>
+#include <circle/sched/task.h>
+#include <circle/string.h>
 #include <circle/synchronize.h>
 #include <circle/timer.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <netdb.h>
 #include <poll.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <string.h>
@@ -85,16 +90,35 @@ static TStream *Stream (int fd)
 
 // ── Demande au cœur 0 ────────────────────────────────────────────────────
 
+struct TJob;
+
 struct TRelayRequest
 {
-	long (*pCall) (void *pArgs);
+	long (*pCall) (void *pArgs);	// appel fait dans la boucle du cœur 0
 	void *pArgs;
+	TJob *pJob;			// ou appel long fait dans une tâche (voir TJob)
 	long nResult;
 	int nErrno;
 };
 
 static TRelayRequest * volatile s_pRequest;
 static volatile bool s_bDone;
+
+// Cœur 1 : confie la demande au cœur 0 et attend la réponse
+static long RelayRequest (TRelayRequest *pRequest)
+{
+	s_bDone = false;
+	DataMemBarrier ();
+	s_pRequest = pRequest;
+	while (!s_bDone)
+	{
+		// attente active : le cœur 0 exécute l'appel
+	}
+	DataMemBarrier ();
+
+	errno = pRequest->nErrno;
+	return pRequest->nResult;
+}
 
 static long Relay (long (*pCall) (void *), void *pArgs)
 {
@@ -103,36 +127,57 @@ static long Relay (long (*pCall) (void *), void *pArgs)
 		return pCall (pArgs);
 	}
 
-	TRelayRequest Request = {pCall, pArgs, 0, 0};
-	s_bDone = false;
-	DataMemBarrier ();
-	s_pRequest = &Request;
-	while (!s_bDone)
-	{
-		// attente active : le cœur 0 exécute l'appel
-	}
-	DataMemBarrier ();
-
-	errno = Request.nErrno;
-	return Request.nResult;
+	TRelayRequest Request = {pCall, pArgs, 0, 0, 0};
+	return RelayRequest (&Request);
 }
 
+// Cœur 0 : réponse rendue au cœur 1, qui repart
+static void Answer (TRelayRequest *pRequest, long nResult, int nErrno)
+{
+	pRequest->nResult = nResult;
+	pRequest->nErrno = nErrno;
+	s_pRequest = 0;
+	DataMemBarrier ();
+	s_bDone = true;
+}
+
+// Appel de la boucle du cœur 0 en cours (page d'état : un appel qui rend la
+// main à l'ordonnanceur et ne revient pas se voit là)
+static long (* volatile s_pBusyCall) (void *);
+static volatile unsigned s_nBusySince;
+
 static void ServiceStreams (void);
+static struct TJob * volatile s_pJob;	// appel long en cours (voir TJob)
+static void ServiceJob (void);
+static void StartJob (TRelayRequest *pRequest);
+static void CleanAbandoned (void);
 
 void NetRelayService (void)
 {
 	TRelayRequest *pRequest = s_pRequest;
-	if (pRequest != 0)
+	if (s_pJob != 0)
+	{
+		ServiceJob ();			// tâche en cours : sa réponse, ou le délai
+	}
+	else if (pRequest != 0 && pRequest->pJob != 0)
 	{
 		DataMemBarrier ();
-
-		errno = 0;
-		pRequest->nResult = pRequest->pCall (pRequest->pArgs);
-		pRequest->nErrno = errno;
-
-		s_pRequest = 0;
+		CleanAbandoned ();		// le cœur 1 attend
+		StartJob (pRequest);		// sans attendre : réponse par ServiceJob
+	}
+	else if (pRequest != 0)
+	{
 		DataMemBarrier ();
-		s_bDone = true;
+		CleanAbandoned ();		// le cœur 1 attend
+
+		s_nBusySince = CTimer::GetClockTicks ();
+		s_pBusyCall = pRequest->pCall;
+		errno = 0;
+		long nResult = pRequest->pCall (pRequest->pArgs);
+		int nErrno = errno;
+		s_pBusyCall = 0;
+
+		Answer (pRequest, nResult, nErrno);
 	}
 
 	if (s_nActiveStreams > 0)
@@ -351,6 +396,259 @@ static ssize_t StreamWrite (TStream *p, const void *buf, size_t len)
 	return nDone;
 }
 
+// ── Appels longs dans une tâche du cœur 0 (connect, getaddrinfo) ─────────
+//
+// Faits dans la boucle principale du cœur 0, ces appels l'arrêtaient le
+// temps de leur réponse : le 27/11/2026, REMOTE relancé après REMOTE OFF,
+// l'hôte n'a jamais vu l'appel ; plus de trames, de clavier (Ctrl+Alt+Suppr
+// compris) ni de journal, courant coupé. Ils passent maintenant dans une
+// tâche (une par appel) ; la boucle continue et rend la réponse au cœur 1
+// quand la tâche a fini, ou un échec après le délai (ETIMEDOUT, EAI_AGAIN).
+// Le cœur 1 attend toujours (l'Oric est arrêté pendant la composition, comme
+// avant), mais repart : le modem répond NO CARRIER. Une tâche abandonnée
+// finit seule ; sa socket (même établie trop tard : le close du modem est
+// alors sans effet) et le résultat de getaddrinfo sont libérés par la boucle
+// à une demande suivante du cœur 1, quand il attend : jamais pendant qu'il
+// tourne (il ouvre et lit lui-même des fichiers par newlib, LOCI ; jusqu'ici
+// aucune fermeture ne se faisait en même temps). Au journal : chaque appel,
+// sa durée et son résultat.
+
+#define CONNECT_DELAI_MS	15000
+#define NOM_DELAI_MS		10000
+#define MAX_ABANDONS		2	// tâches abandonnées encore en cours
+
+extern "C"
+{
+int __real_connect (int fd, const struct sockaddr *addr, socklen_t len);
+int __real_getaddrinfo (const char *node, const char *service,
+			const struct addrinfo *hints, struct addrinfo **res);
+int __real__close (int fd);
+}
+
+static int GetAddrInfo (const char *node, const char *service,
+			const struct addrinfo *hints, struct addrinfo **res);
+
+enum TJobKind { JobConnect, JobGetAddrInfo };
+
+struct TJob
+{
+	TJobKind Kind;
+	unsigned nStart;		// GetClockTicks (µs)
+	volatile bool bDone;		// la tâche a fini (résultat ci-dessous)
+	unsigned nDuration;		// ms
+	long nResult;
+	int nErrno;
+
+	// connect
+	int fd;
+	unsigned char Addr[32];
+	socklen_t nAddrLen;
+	char Peer[32];			// adresse:port, pour le journal
+
+	// getaddrinfo (copies : le cœur 1 repart avant une tâche abandonnée)
+	char Node[128];
+	char Service[16];
+	bool bNode, bService, bHints;
+	struct addrinfo Hints;
+	struct addrinfo *pRes;
+	struct addrinfo **ppRes;	// variable du cœur 1, remplie à la réponse
+};
+
+// Appel en cours et appels abandonnés : cœur 0 (boucle et tâches,
+// l'ordonnanceur est coopératif : pas de verrou)
+static TRelayRequest *s_pJobRequest;
+static TJob *s_Abandoned[MAX_ABANDONS];
+static unsigned s_nAbandons;
+
+static unsigned MsSince (unsigned nStart)
+{
+	return (CTimer::GetClockTicks () - nStart) / 1000;
+}
+
+static bool IsAbandonedFd (int fd)
+{
+	for (unsigned i = 0; i < MAX_ABANDONS; i++)
+	{
+		TJob *j = s_Abandoned[i];
+		if (j != 0 && j->Kind == JobConnect && j->fd == fd)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Cœur 0, boucle, le cœur 1 attendant une réponse : tâches abandonnées qui
+// ont fini, socket fermée, résultat libéré
+static void CleanAbandoned (void)
+{
+	for (unsigned i = 0; i < MAX_ABANDONS; i++)
+	{
+		TJob *j = s_Abandoned[i];
+		if (j == 0 || !j->bDone)
+		{
+			continue;
+		}
+		if (j->Kind == JobConnect)
+		{
+			JournalPrintf ("Relais : connect fd %d vers %s abandonne, fini en %u ms (%s), socket fermee\n",
+				       j->fd, j->Peer, j->nDuration,
+				       j->nResult == 0 ? "etablie" : strerror (j->nErrno));
+			__real__close (j->fd);
+		}
+		else
+		{
+			JournalPrintf ("Relais : getaddrinfo(%s) abandonne, fini en %u ms (%d)\n",
+				       j->Node, j->nDuration, (int) j->nResult);
+			if (j->nResult == 0 && j->pRes != 0)
+			{
+				freeaddrinfo (j->pRes);
+			}
+		}
+		s_Abandoned[i] = 0;
+		s_nAbandons--;
+		delete j;
+	}
+}
+
+class CRelayTask : public CTask
+{
+public:
+	CRelayTask (TJob *pJob) : m_pJob (pJob)
+	{
+		SetName ("relais");
+	}
+
+	void Run (void)
+	{
+		TJob *j = m_pJob;
+		errno = 0;
+		if (j->Kind == JobConnect)
+		{
+			j->nResult = __real_connect (j->fd, (const struct sockaddr *) j->Addr,
+						     j->nAddrLen);
+		}
+		else
+		{
+			j->nResult = GetAddrInfo (j->bNode ? j->Node : 0,
+						  j->bService ? j->Service : 0,
+						  j->bHints ? &j->Hints : 0, &j->pRes);
+		}
+		j->nErrno = errno;
+		j->nDuration = MsSince (j->nStart);
+		j->bDone = true;	// j relevé et libéré par la boucle
+	}
+
+private:
+	TJob *m_pJob;
+};
+
+// Cœur 0, boucle : démarre la tâche de l'appel demandé par le cœur 1
+static void StartJob (TRelayRequest *pRequest)
+{
+	TJob *j = pRequest->pJob;
+	if (s_nAbandons >= MAX_ABANDONS)
+	{
+		// Pile réseau sans réponse : pas de tâche de plus (MAX_TASKS)
+		JournalPrintf ("Relais : %u appels toujours sans reponse, %s refuse\n",
+			       s_nAbandons, j->Kind == JobConnect ? "connect" : "getaddrinfo");
+		bool bConnect = j->Kind == JobConnect;
+		delete j;
+		Answer (pRequest, bConnect ? -1 : EAI_AGAIN, ETIMEDOUT);
+		return;
+	}
+
+	if (j->Kind == JobConnect)
+	{
+		JournalPrintf ("Relais : connect fd %d vers %s\n", j->fd, j->Peer);
+	}
+	j->nStart = CTimer::GetClockTicks ();
+	s_pJob = j;
+	s_pJobRequest = pRequest;
+	new CRelayTask (j);		// démarre au prochain Yield ; détruite à la fin
+}
+
+// Cœur 0, boucle : réponse de la tâche, ou délai dépassé
+static void ServiceJob (void)
+{
+	TJob *j = s_pJob;
+	if (j == 0)
+	{
+		return;
+	}
+	unsigned nMs = MsSince (j->nStart);
+
+	if (j->bDone)
+	{
+		if (j->Kind == JobConnect)
+		{
+			if (j->nResult == 0)
+			{
+				StreamStart (j->fd);
+				JournalPrintf ("Relais : connect fd %d etablie en %u ms\n", j->fd, nMs);
+			}
+			else
+			{
+				JournalPrintf ("Relais : connect fd %d echec en %u ms (%s)\n",
+					       j->fd, nMs, strerror (j->nErrno));
+			}
+		}
+		else
+		{
+			if (j->nResult == 0)
+			{
+				*j->ppRes = j->pRes;
+			}
+			if (j->nResult != 0 || nMs >= 1000)
+			{
+				JournalPrintf ("Relais : getaddrinfo(%s) en %u ms (%d)\n",
+					       j->Node, nMs, (int) j->nResult);
+			}
+		}
+		s_pJob = 0;
+		Answer (s_pJobRequest, j->nResult, j->nErrno);
+		delete j;
+		return;
+	}
+
+	unsigned nDelai = j->Kind == JobConnect ? CONNECT_DELAI_MS : NOM_DELAI_MS;
+	if (nMs < nDelai)
+	{
+		return;
+	}
+
+	// Délai dépassé : le cœur 1 repart, la tâche finira seule
+	for (unsigned i = 0; i < MAX_ABANDONS; i++)
+	{
+		if (s_Abandoned[i] == 0)
+		{
+			s_Abandoned[i] = j;	// place libre : vérifié par StartJob
+			break;
+		}
+	}
+	s_nAbandons++;
+	s_pJob = 0;
+	if (j->Kind == JobConnect)
+	{
+		JournalPrintf ("Relais : connect fd %d vers %s sans reponse en %u ms, abandonne\n",
+			       j->fd, j->Peer, nMs);
+		Answer (s_pJobRequest, -1, ETIMEDOUT);
+	}
+	else
+	{
+		JournalPrintf ("Relais : getaddrinfo(%s) sans reponse en %u ms, abandonne\n",
+			       j->Node, nMs);
+		Answer (s_pJobRequest, EAI_AGAIN, ETIMEDOUT);
+	}
+}
+
+// Cœur 1 : appel long confié au cœur 0 (pJob rempli, libéré par le cœur 0)
+static long RelayJob (TJob *pJob)
+{
+	TRelayRequest Request = {0, 0, pJob, 0, 0};
+	return RelayRequest (&Request);
+}
+
 // ── Fonctions détournées ─────────────────────────────────────────────────
 
 extern "C"
@@ -411,7 +709,31 @@ static long CallConnect (void *p)
 int __wrap_connect (int fd, const struct sockaddr *addr, socklen_t len)
 {
 	TAddrArgs a = {fd, addr, len};
-	return (int) Relay (CallConnect, &a);
+	if (CMultiCoreSupport::ThisCore () == 0 || addr == 0 || len > sizeof ((TJob *) 0)->Addr)
+	{
+		return (int) Relay (CallConnect, &a);
+	}
+
+	// Cœur 1 : dans une tâche du cœur 0, avec délai (voir TJob)
+	TJob *j = new TJob ();
+	j->Kind = JobConnect;
+	j->fd = fd;
+	memcpy (j->Addr, addr, len);
+	j->nAddrLen = len;
+	if (addr->sa_family == AF_INET && len >= sizeof (struct sockaddr_in))
+	{
+		const unsigned char *ip = (const unsigned char *)
+			&((const struct sockaddr_in *) addr)->sin_addr;
+		const unsigned char *port = (const unsigned char *)
+			&((const struct sockaddr_in *) addr)->sin_port;
+		snprintf (j->Peer, sizeof j->Peer, "%u.%u.%u.%u:%u",
+			  ip[0], ip[1], ip[2], ip[3], port[0] << 8 | port[1]);
+	}
+	else
+	{
+		strcpy (j->Peer, "?");
+	}
+	return (int) RelayJob (j);
 }
 
 static long CallBind (void *p)
@@ -585,23 +907,34 @@ int __wrap_poll (struct pollfd fds[], nfds_t nfds, int timeout)
 }
 
 struct TAddrInfoArgs { const char *node, *service; const struct addrinfo *hints; struct addrinfo **res; };
-static long CallGetAddrInfo (void *p)
+}	// extern "C"
+
+// Nom en .local (ATDT, HOSTS de CP/A) : inconnu du DNS de la box, trouvé
+// par mDNS (mdns.cpp), puis passé en chiffres à circle-newlib
+static int GetAddrInfo (const char *node, const char *service,
+			const struct addrinfo *hints, struct addrinfo **res)
 {
-	TAddrInfoArgs *a = (TAddrInfoArgs *) p;
-	// Nom en .local (ATDT, HOSTS de CP/A) : inconnu du DNS de la box, trouvé
-	// par mDNS (mdns.cpp), puis passé en chiffres à circle-newlib
-	if (a->node != 0 && IsLocalHostName (a->node))
+	if (node != 0 && IsLocalHostName (node))
 	{
 		CIPAddress Address;
-		if (!COricMDNS::Resolve (a->node, &Address))
+		if (!COricMDNS::Resolve (node, &Address))
 		{
 			return EAI_NONAME;
 		}
 		CString Text;
 		Address.Format (&Text);
-		return __real_getaddrinfo (Text, a->service, a->hints, a->res);
+		return __real_getaddrinfo (Text, service, hints, res);
 	}
-	return __real_getaddrinfo (a->node, a->service, a->hints, a->res);
+	return __real_getaddrinfo (node, service, hints, res);
+}
+
+extern "C"
+{
+
+static long CallGetAddrInfo (void *p)
+{
+	TAddrInfoArgs *a = (TAddrInfoArgs *) p;
+	return GetAddrInfo (a->node, a->service, a->hints, a->res);
 }
 int __wrap_getaddrinfo (const char *node, const char *service,
 			const struct addrinfo *hints, struct addrinfo **res)
@@ -611,7 +944,36 @@ int __wrap_getaddrinfo (const char *node, const char *service,
 		return EAI_AGAIN;
 	}
 	TAddrInfoArgs a = {node, service, hints, res};
-	return (int) Relay (CallGetAddrInfo, &a);
+	if (   CMultiCoreSupport::ThisCore () == 0
+	    || (node != 0 && strlen (node) >= sizeof ((TJob *) 0)->Node)
+	    || (service != 0 && strlen (service) >= sizeof ((TJob *) 0)->Service))
+	{
+		return (int) Relay (CallGetAddrInfo, &a);
+	}
+
+	// Cœur 1 : dans une tâche du cœur 0, avec délai (voir TJob)
+	TJob *j = new TJob ();
+	j->Kind = JobGetAddrInfo;
+	j->bNode = node != 0;
+	if (node != 0)
+	{
+		strcpy (j->Node, node);
+	}
+	j->bService = service != 0;
+	if (service != 0)
+	{
+		strcpy (j->Service, service);
+	}
+	j->bHints = hints != 0;
+	if (hints != 0)
+	{
+		j->Hints = *hints;
+		j->Hints.ai_addr = 0;
+		j->Hints.ai_canonname = 0;
+		j->Hints.ai_next = 0;
+	}
+	j->ppRes = res;
+	return (int) RelayJob (j);
 }
 
 // read, write, close, fcntl de newlib (bas niveau _read...) : seuls les
@@ -650,11 +1012,26 @@ int __wrap__write (int fd, char *ptr, int len)
 }
 
 // close : le cœur 0 envoie le reste de la file et arrête la lecture avant
+// (socket d'un connect abandonné : fermée par sa tâche, à sa fin)
 static long CallClose (void *p)
 {
 	int fd = *(int *) p;
+	if (IsAbandonedFd (fd))
+	{
+		JournalPrintf ("Relais : close fd %d differe (connect abandonne)\n", fd);
+		return 0;
+	}
+	bool bStream = fd >= 0 && fd < MAX_FDS && s_pStream[fd] != 0 && s_pStream[fd]->bActive;
+	unsigned nRx = bStream ? s_pStream[fd]->nRxIn - s_pStream[fd]->nRxOut : 0;
+	unsigned nStart = CTimer::GetClockTicks ();
 	StreamStop (fd);
-	return __real__close (fd);
+	int nResult = __real__close (fd);
+	if (bStream)
+	{
+		JournalPrintf ("Relais : close fd %d en %u ms (%u octets recus non lus)\n",
+			       fd, MsSince (nStart), nRx);
+	}
+	return nResult;
 }
 int __wrap__close (int fd)
 {
@@ -697,4 +1074,44 @@ int __wrap__fcntl (int fd, int cmd, ...)
 	return __real__fcntl (fd, cmd, arg);
 }
 
+}
+
+// Cœur 0 : le cœur 1 attend une réponse du relais (sa trame ne finira pas
+// avant) ; voir WaitEmulationIdle
+bool NetRelayPending (void)
+{
+	return s_pRequest != 0 || s_pJob != 0;
+}
+
+// ── Page d'état ──────────────────────────────────────────────────────────
+
+void NetRelayStatus (CString *pText)
+{
+	TJob *j = s_pJob;
+	long (*pCall) (void *) = s_pBusyCall;
+	if (j != 0)
+	{
+		pText->Format ("%s %s depuis %u ms", j->Kind == JobConnect ? "connect vers" : "getaddrinfo",
+			       j->Kind == JobConnect ? j->Peer : j->Node, MsSince (j->nStart));
+	}
+	else if (pCall != 0)
+	{
+		const char *pName =   pCall == CallClose ? "close"
+				    : pCall == CallSocket ? "socket"
+				    : pCall == CallConnect ? "connect"
+				    : pCall == CallGetAddrInfo ? "getaddrinfo"
+				    : pCall == CallPoll ? "poll"
+				    : "appel";
+		pText->Format ("%s depuis %u ms", pName, MsSince (s_nBusySince));
+	}
+	else
+	{
+		pText->Format ("libre");
+	}
+	if (s_nAbandons > 0)
+	{
+		CString More;
+		More.Format (", %u appel(s) abandonne(s) en cours", s_nAbandons);
+		pText->Append (More);
+	}
 }
