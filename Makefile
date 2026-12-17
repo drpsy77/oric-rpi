@@ -45,7 +45,8 @@ LIBS := $(CIRCLEHOME)/addon/wlan/hostap/wpa_supplicant/libwpa_supplicant.a \
 # Sockets et fermetures de fichiers appelés par l'émulation (cœur 1) : exécutés
 # par le cœur 0, seul à pouvoir utiliser l'ordonnanceur de Circle (netrelay.cpp).
 NETRELAY_WRAP = socket connect bind listen accept getsockname getsockopt \
-		setsockopt recv send poll getaddrinfo _read _write _close _fcntl
+		setsockopt recv send poll getaddrinfo _read _write _close _fcntl \
+		_open
 LDFLAGS += $(foreach f,$(NETRELAY_WRAP),--wrap=$(f))
 
 # Réécriture des disquettes de LOCI par Phosphoric (cœur 1, stdio) neutralisée :

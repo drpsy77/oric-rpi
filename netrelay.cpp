@@ -152,6 +152,13 @@ static void ServiceJob (void);
 static void StartJob (TRelayRequest *pRequest);
 static void CleanAbandoned (void);
 
+// Appel du cœur 0 plus long que ce seuil : noté au journal avec son nom.
+// Le 06/12/2026 (vitrine), la boucle du cœur 0 est restée 3096 ms dans
+// NetRelayService, l'Oric arrêté 3119 ms, sans une ligne au journal.
+#define APPEL_LENT_MS	100
+static const char *CallName (long (*pCall) (void *));
+static void NoteSlow (const char *pName, int fd, unsigned nStart);
+
 void NetRelayService (void)
 {
 	TRelayRequest *pRequest = s_pRequest;
@@ -175,6 +182,7 @@ void NetRelayService (void)
 		errno = 0;
 		long nResult = pRequest->pCall (pRequest->pArgs);
 		int nErrno = errno;
+		NoteSlow (CallName (pRequest->pCall), -1, s_nBusySince);
 		s_pBusyCall = 0;
 
 		Answer (pRequest, nResult, nErrno);
@@ -285,8 +293,14 @@ static void ServiceStreams (void)
 		TStream *p = s_pStream[fd];
 		if (p != 0 && p->bActive)
 		{
+			// send et recv ne peuvent attendre ici que le verrou de la
+			// table des fichiers de circle-newlib, tenu par _open
+			unsigned nStart = CTimer::GetClockTicks ();
 			StreamSend (fd, p);
+			NoteSlow ("send (file d'emission)", fd, nStart);
+			nStart = CTimer::GetClockTicks ();
 			StreamReceive (fd, p);
+			NoteSlow ("recv (lecture anticipee)", fd, nStart);
 		}
 	}
 }
@@ -463,6 +477,23 @@ static unsigned s_nAbandons;
 static unsigned MsSince (unsigned nStart)
 {
 	return (CTimer::GetClockTicks () - nStart) / 1000;
+}
+
+static void NoteSlow (const char *pName, int fd, unsigned nStart)
+{
+	unsigned nMs = MsSince (nStart);
+	if (nMs < APPEL_LENT_MS)
+	{
+		return;
+	}
+	if (fd >= 0)
+	{
+		JournalPrintf ("Relais : %s fd %d en %u ms\n", pName, fd, nMs);
+	}
+	else
+	{
+		JournalPrintf ("Relais : appel %s en %u ms\n", pName, nMs);
+	}
 }
 
 static bool IsAbandonedFd (int fd)
@@ -1026,6 +1057,10 @@ static long CallClose (void *p)
 	unsigned nStart = CTimer::GetClockTicks ();
 	StreamStop (fd);
 	int nResult = __real__close (fd);
+	if (!bStream)
+	{
+		NoteSlow (IsSocket (fd) ? "close (socket)" : "close (fichier)", fd, nStart);
+	}
 	if (bStream)
 	{
 		JournalPrintf ("Relais : close fd %d en %u ms (%u octets recus non lus)\n",
@@ -1074,6 +1109,42 @@ int __wrap__fcntl (int fd, int cmd, ...)
 	return __real__fcntl (fd, cmd, arg);
 }
 
+// _open (fopen) : seulement mesuré. circle-newlib y garde le verrou tournant
+// de sa table des fichiers pendant tout f_open ; send et recv du cœur 0
+// (ServiceStreams) l'attendent alors sans rendre la main.
+int __real__open (char *file, int flags, int mode);
+int __wrap__open (char *file, int flags, int mode)
+{
+	unsigned nStart = CTimer::GetClockTicks ();
+	int nResult = __real__open (file, flags, mode);
+	unsigned nMs = MsSince (nStart);
+	if (nMs >= APPEL_LENT_MS)
+	{
+		JournalPrintf ("Fichier : open(%s) en %u ms (coeur %u)\n",
+			       file, nMs, CMultiCoreSupport::ThisCore ());
+	}
+	return nResult;
+}
+
+}
+
+static const char *CallName (long (*pCall) (void *))
+{
+	return   pCall == CallClose ? "close"
+	       : pCall == CallSocket ? "socket"
+	       : pCall == CallConnect ? "connect"
+	       : pCall == CallBind ? "bind"
+	       : pCall == CallListen ? "listen"
+	       : pCall == CallAccept ? "accept"
+	       : pCall == CallGetSockName ? "getsockname"
+	       : pCall == CallGetSockOpt ? "getsockopt"
+	       : pCall == CallSetSockOpt ? "setsockopt"
+	       : pCall == CallRecv ? "recv"
+	       : pCall == CallSend ? "send"
+	       : pCall == CallPoll ? "poll"
+	       : pCall == CallWrite ? "write"
+	       : pCall == CallGetAddrInfo ? "getaddrinfo"
+	       : "appel";
 }
 
 // Cœur 0 : le cœur 1 attend une réponse du relais (sa trame ne finira pas
@@ -1096,13 +1167,7 @@ void NetRelayStatus (CString *pText)
 	}
 	else if (pCall != 0)
 	{
-		const char *pName =   pCall == CallClose ? "close"
-				    : pCall == CallSocket ? "socket"
-				    : pCall == CallConnect ? "connect"
-				    : pCall == CallGetAddrInfo ? "getaddrinfo"
-				    : pCall == CallPoll ? "poll"
-				    : "appel";
-		pText->Format ("%s depuis %u ms", pName, MsSince (s_nBusySince));
+		pText->Format ("%s depuis %u ms", CallName (pCall), MsSince (s_nBusySince));
 	}
 	else
 	{

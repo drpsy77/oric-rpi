@@ -39,7 +39,7 @@ static int JournalWrite (void *pCookie, const char *pBuf, int nLength)
 
 void JournalPrintf (const char *pFormat, ...)
 {
-	char Line[256];
+	char Line[512];	// résumé de chaque heure : plus de 256 caractères
 	va_list Args;
 	va_start (Args, pFormat);
 	int nLength = vsnprintf (Line, sizeof Line, pFormat, Args);

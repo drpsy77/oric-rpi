@@ -358,6 +358,16 @@ activité la plus longue du cœur 0, MHz, °C, état du firmware),
   `WaitEmulationIdle` (page web, TFTP, WebDAV) attendait la fin de la trame
   sans rendre la main alors que le cœur 1 attendait le relais
   (`NetRelayPending` : elle rend la main).
+- **Arrêt de 3,1 s du 06/12/2026** (vitrine, 23:55:16, « relais 3096 ms »,
+  cœur 1 arrêté 3119 ms, aucune ligne « Relais : ») : cause non trouvée.
+  Écartés : `send` de Circle (n'attend qu'avec 64 Ko en file ; la vitrine
+  envoie ~460 octets/s), `recv` (`MSG_DONTWAIT`), `connect` (journalisé).
+  Restent : un appel relayé sans ligne au journal (`close` d'un fichier...),
+  ou `_open` du cœur 1, qui garde le verrou de la table des fichiers de
+  circle-newlib pendant `f_open` (`send` et `recv` du cœur 0 l'attendent).
+  Depuis le 13/12/2026, au-delà de 100 ms (`APPEL_LENT_MS`) : « Relais :
+  appel X en N ms », « Relais : send|recv fd N en N ms » (= verrou),
+  « Fichier : open(x) en N ms (coeur N) » (`--wrap=_open`).
 - Connexion TCP établie (`connect`, `accept`) : plus de relais pour les
   données. Le cœur 0 (`NetRelayService`) lit la socket dans une file de 8 Ko
   (seulement s'il y reste `FRAME_BUFFER_SIZE` : Circle rend un segment entier)
