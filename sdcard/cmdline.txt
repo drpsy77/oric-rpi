@@ -1,1 +1,1 @@
-width=590 height=448 keymap=FR loci=1 socmaxtemp=70
+width=590 height=448 keymap=FR loci=1 rom=oric/loci/basic11b.rom socmaxtemp=70

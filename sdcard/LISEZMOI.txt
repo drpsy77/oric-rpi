@@ -1,0 +1,162 @@
+ORIC SUR RASPBERRY PI — version @VERSION@
+==================================
+
+(English: see README.txt)
+
+Une Raspberry Pi 3B+ ou Zero 2 W devient un Oric Atmos avec sa cartouche
+LOCI : sans Linux, elle démarre directement sur l'Oric en quelques secondes.
+Émulateur : Phosphoric @PHOSPHORIC@ (bmarty), bare-metal avec Circle.
+Sources : https://github.com/drpsy77/oric-rpi
+
+1. INSTALLER (cinq minutes)
+---------------------------
+Il faut une carte micro-SD en FAT32 (table MBR), un écran HDMI, un clavier
+USB. Décompresser toute l'archive sur l'ordinateur, insérer la carte, puis :
+
+    Windows                 double-cliquer sur installer.cmd
+    Linux, Mac, Raspberry   sh installer.sh        (dans un terminal)
+
+L'installateur :
+  - vérifie le format de la carte et dit comment la formater s'il le faut
+    (il ne formate jamais lui-même) ;
+  - copie les fichiers et télécharge les deux ROM de l'Oric (non fournies :
+    droits d'auteur ; empreintes vérifiées) ;
+  - pose trois questions : clavier AZERTY ou QWERTY, réseau (aucun, Wi-Fi,
+    câble), ordinateur autorisé à voir la carte par le réseau ;
+  - éjecte la carte.
+Mettre la carte dans la Pi, brancher l'écran et le clavier, puis le courant.
+
+Démarrer sur CP/A au lieu du BASIC :   sh installer.sh --cpa
+                                       installer.cmd -cpa
+Relancé sur une carte déjà installée, l'installateur la met à jour (noyau,
+firmware) sans toucher aux réglages ni aux disquettes.
+
+Carte mal formatée ? Raspberry Pi Imager (https://www.raspberrypi.com/software/),
+système « Effacer » (formater en FAT32), puis « Écrire » : MBR et FAT32,
+quelle que soit la taille de la carte.
+
+Sans installateur : copier le CONTENU de carte/ à la racine de la carte et
+ajouter basic11b.rom et microdis.rom (ceux d'Oricutron) dans oric/loci/.
+
+2. PREMIERS PAS
+---------------
+La Pi démarre en BASIC, comme un Oric avec son LOCI.
+  F8  = bouton de LOCI : le menu (disquettes, cassettes, ROM). Choisir avec
+        les flèches et Espace, Échap pour redémarrer l'Oric avec ce choix,
+        Entrée pour reprendre où l'on était.
+  F5  = reset              F12 = mesure de performance (oric/perf.txt)
+  Ctrl+Alt+Suppr = redémarrer la Pi
+  Ctrl+Alt+Fin   = ARRÊT : attendre « Oric arrete : vous pouvez
+                   debrancher. » avant de couper le courant (la Pi écrit
+                   sur la carte pendant le jeu : disquettes, journal).
+
+Ce que la carte contient, vu du menu de LOCI :
+  0: (mémoire de LOCI, dossier oric/loci de la carte)
+      sedoric3.dsk    Sedoric 3, disquette vierge prête à l'emploi
+      cpa-en.dsk      CP/A, un système « à la CP/M » pour l'Oric (voir 3)
+      locifm.tap      LOCI File Manager : gestionnaire de fichiers de LOCI
+  1: (la « clé USB », dossier oric/usb de la carte)
+      dsk/            dix disquettes : 1337, Pulsoids, Zebulon, Magnetix,
+                      Don't Panic, Zip'n'Zap, Tetris, deux démonstrations,
+                      une bibliothèque de programmes du domaine public
+      tap/            huit cassettes : Edge (deux séries de 16 niveaux,
+                      edge-a puis edge-b, plus difficile), Oricium,
+                      Impossible Mission, Stormlord, 4K Kong,
+                      Times of Lore (démo), Godilloric
+      cpa/            les autres disquettes de CP/A
+  (avec le réseau, le modem prend le numéro 1: et la clé devient 2:)
+
+Un jeu sur disquette : F8, Microdisc « on », A: = la disquette, Échap.
+Un jeu sur cassette : F8, Cassette « on », tap: = la cassette, Échap ; le
+chargement est automatique (sinon CLOAD"" puis Entrée).
+Ajouter les siens : .dsk et .tap dans oric/usb/ (noms sans accent, dix par
+dossier au plus : la navigation du menu est lente au-delà).
+
+Vraies clés USB (FAT ou exFAT), deux au plus : branchées sur la Pi et
+retirées à chaud, elles suivent la « clé » de la carte dans le menu. Une
+disquette montée depuis une clé reste utilisable clé retirée ; ce qui y a
+été écrit est reporté quand la même clé revient. Une souris USB est vue
+par l'API souris de LOCI.
+
+Raspberry Pi Zero 2 W : un seul port USB (celui marqué USB, pas PWR) ; il
+faut un adaptateur OTG micro-USB (ou un petit hub) et un câble mini-HDMI.
+La 3B+ chauffe (deux cœurs tournent sans arrêt) : dissipateur bien posé ou
+boîtier ventilé. Trop chaude, elle ralentit et le son se hache.
+
+3. CP/A : UN POSTE DE TRAVAIL SUR L'ORIC
+----------------------------------------
+Installé avec --cpa, la Pi démarre sur CP/A (invite A>). Sinon : F8,
+Microdisc « on », A: = 0: cpa-en.dsk, Échap. À essayer :
+    DIR               le contenu de la disquette
+    HELP              l'aide (HELP COPY : la page d'une commande)
+    CMDER             gestionnaire de fichiers plein écran (Échap : quitter)
+    EDIT ESSAI.TXT    éditeur de texte plein écran
+    USBDIR            la clé de LOCI vue de CP/A
+    USBMOUNT B: CPA/EXAMPLES.DSK          monter une disquette de la clé
+La touche FUNCT (Alt) ouvre les menus partout. Les disquettes de
+oric/usb/cpa/ démarrent chacune sur leurs outils : examples (GRAPHER, un
+langage de jeux, et l'assembleur : GRXASM SNAKE, ASM SNAKE, SNAKE), anim
+(DEMO : images et animations), logo (LOGO DEMO), notes (écrire), project
+(vierge, pour son travail).
+Avec le réseau : REMOTE <ordinateur> donne la console de l'Oric à distance
+(démon remote.py de cpa-oric), TERM est un terminal pour le modem.
+Tout CP/A : https://github.com/drpsy77/cpa-oric
+
+4. RÉSEAU
+---------
+Choisi à l'installation (ou à la main, voir 5). La Pi répond au nom
+oric.local ; son adresse est notée dans oric/journal.txt ; l'heure est
+prise par NTP. Le modem Wi-Fi de LOCI est alors présent pour l'Oric.
+
+L'ordinateur autorisé voit la carte PENDANT que l'Oric tourne :
+    http://oric.local/          page web : liste, lecture, envoi de
+                                fichiers, état de la machine, redémarrage
+    dav://oric.local:81/        dossier réseau (gestionnaire de fichiers) :
+                                copier, effacer, renommer
+Sans mot de passe : réseau de confiance seulement. Une disquette montée
+peut être lue, pas remplacée. Si la page refuse l'accès, l'ordinateur
+n'est pas reconnu par son nom : mettre son adresse (tftp=192.168.x.y).
+
+5. RÉGLAGES À LA MAIN
+---------------------
+cmdline.txt (une seule ligne), écrit par l'installateur. Exemples :
+    width=590 height=448 keymap=FR loci=1 rom=oric/loci/basic11b.rom socmaxtemp=70
+  keymap=FR                  clavier AZERTY (absent : QWERTY)
+  rom=oric/loci/basic11b.rom démarrage en BASIC (absent : menu de LOCI)
+  locidisk=0:/cpa-en.dsk     à la place de rom= : démarrage sur cette disquette
+  modem=1                    réseau et modem de LOCI (Wi-Fi :
+                             wpa_supplicant.conf ; reseau=ethernet : câble)
+  tftp=nom-ou-adresse web=80 dav=81     carte par le réseau
+oric/loci/oric.cfg : les autres réglages (couleurs, forme des points,
+    clés USB, heure...), tous décrits en commentaire ; modifiable depuis
+    l'Oric (0:ORIC.CFG).
+config.txt : mode de l'écran (50/60 Hz, 720p, 1080p, 576p), à choisir
+    parmi les blocs commentés.
+
+6. CONTENU ET LICENCES
+----------------------
+installer.sh installer.cmd installer.ps1    installateurs
+carte/                                      ce qui va sur la carte :
+  bootcode.bin start.elf fixup.dat   firmware Raspberry Pi (Broadcom,
+                                     LICENCE.broadcom), révision du 20/08/2025
+  bcm2710-rpi-zero-2-w.dtb           arbre matériel de la Zero 2 W
+                                     (COPYING.linux) ; ignoré par la 3B+
+  kernel8-32.img                     l'émulateur
+  config.txt cmdline.txt             réglages
+  wpa_supplicant.conf firmware/      Wi-Fi seulement
+  oric/                              fichiers de l'Oric
+  licences/                          EUPL-1.2 (oric-rpi, Phosphoric),
+                                     GPL-3.0 (Circle, circle-stdlib), MIT (CP/A)
+
+Le noyau lie Circle et circle-stdlib (GPL-3.0). Sources correspondantes :
+oric-rpi au tag v@VERSION@, Phosphoric @COMMIT@ (@PHOSPHORIC@), circle-stdlib @STDLIB@
+(Circle @CIRCLE@), avec les réglages de preparer_circle.sh —
+instructions de construction dans le README du dépôt.
+LOCI File Manager : Xander Mol, GPL-3.0,
+https://github.com/xahmol/locifilemanager-v2 . CP/A : licence MIT.
+Les jeux et démonstrations appartiennent à leurs auteurs (Defence Force,
+Twilighte et d'autres), qui les diffusent gratuitement ; liste et
+provenance dans SOURCES.md du dépôt.
+
+Merci à bmarty (Phosphoric), Sodiumlightbaby (LOCI et sa ROM),
+R. Stange (Circle), S. Mühlstrasser (circle-stdlib), Xander Mol (LOCI FM).

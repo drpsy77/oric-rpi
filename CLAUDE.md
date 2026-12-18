@@ -99,7 +99,10 @@ Avec le modem : `firmware/` et `wpa_supplicant.conf` (modèle `sdcard/`).
   `rouge=RRGGBB`... pour les 8 couleurs, palette notée dans le journal) ;
 - sans LOCI : `rom=oric/basic11b.rom`, plus `diskrom=oric/microdis.rom
   disk=oric/usb/xxx.dsk` pour le Microdisc ;
-- avec LOCI : `loci=1`, **sans** `rom=` (la ROM système est le menu) ;
+- avec LOCI : `loci=1`, **sans** `rom=` (la ROM système est le menu), ou
+  `rom=oric/loci/basic11b.rom` : démarrage en BASIC avec LOCI présent, F8
+  pour le menu, comme un vrai LOCI (réglage de l'installateur et du modèle
+  `sdcard/cmdline.txt` ; banc natif 2.31.25, 17/12/2026) ;
   `oric/loci/` = flash « 0: » (`locirom`, `basic11b.rom`, `microdis.rom`),
   `oric/usb/` = clé « 1: » (`.dsk`, `.tap`) ; le menu ne voit rien d'autre ;
 - `modem=1` : modem Wi-Fi de LOCI ; ACIA sans cadence, avec contre-pression
@@ -237,6 +240,8 @@ activité la plus longue du cœur 0, MHz, °C, état du firmware),
 | `main.cpp` | copie circle-stdlib |
 | `preparer_circle.sh`, `circle-patchs/` | réglages de FatFs dans circle-stdlib (exFAT, noms de volume), `connect` de circle-newlib sans verrou pendant l'attente |
 | `installer_carte.sh`, `sauvegarde_disquettes.py` | installation sur la carte, sauvegarde des fichiers écrits sur l'Oric |
+| `faire_archive.sh`, `sdcard/contenu.txt` | archive d'une version (`sh faire_archive.sh 0.2` → `release-v0.2/oric-rpi-v0.2.zip`, SHA-256 affiché) : noyau à jour exigé ; racine : installateurs, notices `LISEZMOI.txt`/`README.txt` (champs `@...@`), `carte/` (modèles de `sdcard/`, firmware, `locirom`, fichiers de `contenu.txt` : place, source, SHA-256, gardés dans `contenu/` hors Git ; 10 `.dsk` et 10 `.tap` au plus par dossier) ; jamais `carte-sd/` ni ROM de l'Oric |
+| `sdcard/installer.sh`, `installer.ps1`, `installer.cmd` | installation de la carte par l'utilisateur (Linux/Mac/Pi : sh ; Windows : PowerShell en ASCII, lancé par le `.cmd`) : mêmes étapes et mêmes messages (français/anglais) dans les deux ; ne formate jamais (MBR, 1ʳᵉ partition, FAT32 vérifiés ; consigne Raspberry Pi Imager) ; ROM téléchargées (adresses à commit fixé, SHA-256) ; écrit `cmdline.txt` et `wpa_supplicant.conf` ; carte déjà installée : mise à jour, réglages et disquettes gardés ; `--cpa` : `locidisk=0:/cpa-en.dsk` au lieu de `rom=`. Essai sans carte : image `sfdisk` + `mkfs.vfat --offset 2048`, `udisksctl loop-setup` (le `.ps1` n'a pas été essayé : pas de Windows ici) |
 | `carte.sh` | carte SD et clés USB de la Pi par le réseau, depuis la RPI 400 (liste, envoi vérifié, lecture, journal) |
 | `Makefile`, `sdcard/`, `README.md`, `SOURCES.md`, `docs/` | |
 | `bureau/` | patchs du port reportés dans Phosphoric (versions Windows et web, `construire.sh`), prêts pour bmarty |

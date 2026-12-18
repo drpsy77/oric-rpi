@@ -30,3 +30,9 @@ sauvegarde/
 
 # Banc natif de dav.cpp (banc-dav/Makefile)
 banc-dav/banc-dav
+
+# Disquettes et cassettes jointes à l'archive (sdcard/contenu.txt, faire_archive.sh)
+contenu/
+
+# Archives des versions : jointes aux versions GitHub, pas au dépôt
+release-*/*.zip

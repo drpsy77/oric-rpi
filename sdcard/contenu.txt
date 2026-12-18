@@ -1,0 +1,37 @@
+# contenu.txt — Disquettes, cassettes et programmes joints à l'archive
+# (faire_archive.sh). Une ligne par fichier, trois champs séparés par « | » :
+#   place sur la carte | source (fichier de la RPI 400 ou adresse) | SHA-256
+# Les fichiers sont gardés dans contenu/ (hors Git) ; l'empreinte est
+# vérifiée à chaque archive. Auteurs et licences : SOURCES.md.
+# Dix .dsk et dix .tap au plus par dossier (navigation du menu LOCI).
+# Tous ont démarré au banc natif (Phosphoric 2.31.25, --loci-mount ou CLOAD"").
+# --- oric/loci : mémoire de LOCI (0:) ---
+oric/loci/sedoric3.dsk|/home/pi/Documents/Oric/Oricutron/disks/SED3Pierrevierge.DSK|e0c393707e1f43835104922a3a37d98a85115d62c66547e648f331c6f2ca5671
+oric/loci/cpa-en.dsk|https://github.com/drpsy77/cpa-oric/releases/download/V0.9.3/cpa-en.dsk|93667ab1ee778898a9b13ed26cd1885960c8b4fc040cfd8192e707d8147788b9
+oric/loci/locifm.tap|/home/pi/Projets/rasphoric/locifm/locifm-v2.0.1-20260622-120327/locifm.tap|d4e2e6cb01052cadff893c86e3328f23df0797e1a12aa914745826add9c0ef91
+# --- oric/usb/dsk : jeux et démonstrations sur disquette ---
+oric/usb/dsk/1337.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/1337/1337.dsk|ee4919ffcb6196041a9ca4eae238b1480698b22d3c3b6ae950c61519ed5e505c
+oric/usb/dsk/pulsoids.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/Pulsoids.dsk|f7738b0c358326969c8bbe424a991f8b3dbde14d6231f70f6c230eb0956d8ec7
+oric/usb/dsk/zebulon.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/ZEBULON.DSK|8788ee20990a6f70012386cc20273be03c70855ac8a73266ad5773703deeb3de
+oric/usb/dsk/magnetix.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/MAGNETIX.DSK|1f7dd169b1420920f996518ec161a8df45c68907b7a8a9895106159788d161f1
+oric/usb/dsk/dpanic.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/DPANIC.DSK|4aa494711a811561d2a8397851d943ff6490b9fc4667ff15ac10a194d074bf7b
+oric/usb/dsk/zipnzap.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/ZipNZapE.dsk|1054f9371c32a259175d1642c84948b29205f8a862cb752165698b0f0a5a002b
+oric/usb/dsk/tetrisgb.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/TETRISGB.DSK|0e3cf002f00fdd117d9a293a95bf915c176583157158e952b603e327da6d1f33
+oric/usb/dsk/buggyboy.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/BuggyBoy.dsk|b6893b70fa11c77252b64b8a0b5e0bac3bbc2c06f28a2e82dba2acefcb4c2298
+oric/usb/dsk/quintess.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/Quintessential.dsk|f51faf3482536e0cee417b84a1e2a876ff65ae0d03957933a8f50aa8e39d0be1
+oric/usb/dsk/pd1to50.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/PD1TO50.DSK|29388e38636a4aada8083323eae6c0f7a8776a0fbfbd2ffdc253e4ac77e11d88
+# --- oric/usb/tap : jeux sur cassette ---
+oric/usb/tap/oricium.tap|/home/pi/Projets/cpa-oric/archives/Oricium12.tap|cc23a28a85c9fe6bf6ae915b64775fd50b4f5640a9d248881d1876363fa496af
+oric/usb/tap/im.tap|/home/pi/Documents/Oricutron_rpi_v12/tapes/im10.tap|3e2347d4a78ad502afbd55f38d13847cec9d5d61aa45130a441ba193f884da08
+oric/usb/tap/stormlord.tap|/home/pi/Documents/Oricutron_rpi_v12/tapes/Storm.tap|0b15ce0a67ea86f1f92ef56d602818bd8246ea096871ca88691b68a7a31b0502
+oric/usb/tap/4kkong.tap|/home/pi/Documents/Oricutron_rpi_v12/tapes/4KKong.tap|2f1e6f1ef24fc5c210d4ad9457fb7312d4cd2c933d4fabd2883099c92f8087b7
+oric/usb/tap/tol-demo.tap|/home/pi/Documents/Oricutron_rpi_v12/tapes/toldemo.tap|2b940026ac6cd3995ae97a9a6b66252f52621e26aa175e14f3f03a6b0548bdd2
+oric/usb/tap/godilloric.tap|/home/pi/Documents/Oricutron_rpi_v12/tapes/Godill.tap|0d9a378651747ef37a761dbae7f160a9f4598712817d10278b6425a575d35da6
+oric/usb/tap/edge-a.tap|https://raw.githubusercontent.com/drpsy77/Oric-Edge-complete/fb1c68a4771f9b3d90dd759d99899f73db637f2f/EdgeV3.0/BUILD/EdgePackA.tap|700cd0fce366ca152b2363c095af2ed6fc80df3dab7aa82b7a896aad09824520
+oric/usb/tap/edge-b.tap|https://raw.githubusercontent.com/drpsy77/Oric-Edge-complete/fb1c68a4771f9b3d90dd759d99899f73db637f2f/EdgeV3.0/BUILD/EdgePackB.tap|d986ce8082abdbdac387dd7b5d5e1b8d2c3520c5b99c840afc1dad8a6385e382
+# --- oric/usb/cpa : les autres disquettes de CP/A (V0.9.3) ---
+oric/usb/cpa/examples.dsk|https://github.com/drpsy77/cpa-oric/releases/download/V0.9.3/cpa-examples-en.dsk|6e24119347d2b1524cb2a440a486344bd0230a550a65355e4e33518a60c1fb3a
+oric/usb/cpa/anim.dsk|https://github.com/drpsy77/cpa-oric/releases/download/V0.9.3/cpa-anim-en.dsk|892e996ccc74eec2b16ea29e0a3b22866719e7f9cf09808b9bf017e1e8bf4a8d
+oric/usb/cpa/logo.dsk|https://github.com/drpsy77/cpa-oric/releases/download/V0.9.3/cpa-logo-en.dsk|56e049755e2ac316a5fee40773a6e6f43c61d4dc530f24d8819c04439e81aa4b
+oric/usb/cpa/notes.dsk|https://github.com/drpsy77/cpa-oric/releases/download/V0.9.3/cpa-notes-en.dsk|9af9626acd3613a320a7a44ed703f573dcef632bb57a0205943c10be0ff7173e
+oric/usb/cpa/project.dsk|https://github.com/drpsy77/cpa-oric/releases/download/V0.9.3/cpa-project-en.dsk|30b3daa74929881655dc7695f3b2f301aa6eaa62753dcb3a5390ef504645b238

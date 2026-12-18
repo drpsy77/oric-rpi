@@ -18,6 +18,33 @@ cœur 0. Sur une Pi 3B+ à 1,4 GHz : environ 7 ms par trame de 20 ms, LOCI
 compris. Le Pi Zero d'origine (un seul cœur, trop lent avec LOCI) n'est plus
 visé.
 
+## Installer sans compiler
+
+Archive prête à l'emploi sur la page des
+[versions](https://github.com/drpsy77/oric-rpi/releases/latest) : la
+décompresser sur son ordinateur, insérer une carte micro-SD en FAT32, puis
+double-cliquer sur `installer.cmd` (Windows) ou lancer `sh installer.sh`
+(Linux, Mac, Raspberry Pi OS). L'installateur vérifie le format de la carte
+(table MBR, première partition en FAT32 ; il ne formate jamais, et dit
+comment le faire avec Raspberry Pi Imager), copie les fichiers, télécharge
+les deux ROM de l'Oric (non fournies, empreintes vérifiées), demande le
+clavier, le réseau (aucun, Wi-Fi, câble) et l'ordinateur autorisé à voir la
+carte par le réseau, écrit `cmdline.txt` et `wpa_supplicant.conf`, puis éjecte
+la carte. Relancé sur une carte installée : mise à jour du noyau et du
+firmware, réglages et disquettes gardés.
+
+La Pi démarre en BASIC avec LOCI (F8 : son menu), comme un vrai Oric avec sa
+cartouche ; `sh installer.sh --cpa` (`installer.cmd -cpa`) la fait démarrer
+sur [CP/A](https://github.com/drpsy77/cpa-oric). La carte contient une
+disquette Sedoric vierge, CP/A et LOCI File Manager dans la mémoire de LOCI
+(`oric/loci/`), et dans `oric/usb/` dix disquettes (`dsk/`), huit cassettes
+(`tap/`) et les autres disquettes de CP/A (`cpa/`) : liste dans
+`sdcard/contenu.txt`, provenance dans `SOURCES.md`. Notice : `LISEZMOI.txt`
+(français) et `README.txt` (anglais) de l'archive.
+
+Faire l'archive (sur la machine de compilation, noyau à jour) :
+`sh faire_archive.sh 0.2` → `release-v0.2/oric-rpi-v0.2.zip`.
+
 ## Construire
 
 ```sh
@@ -68,6 +95,11 @@ oric/usb/                               ← avec LOCI : vos .dsk, .tap…
 
 Avec LOCI, `oric/loci/` est sa mémoire flash interne (« 0: ») et
 `oric/usb/` sa clé USB (« 1: »).
+
+Démarrage avec LOCI : sans `rom=`, sur le menu ; avec
+`rom=oric/loci/basic11b.rom`, en BASIC, LOCI présent (F8 : le menu), comme
+un vrai LOCI — c'est le réglage de l'installateur ; avec
+`locidisk=0:/cpa-en.dsk` (sans `rom=`), sur cette disquette.
 
 Options de `cmdline.txt` (une seule ligne) : `width=590 height=448`
 (taille de l'image envoyée à l'écran), `pixels=tele` (défaut : points 1,23

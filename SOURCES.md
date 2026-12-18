@@ -76,12 +76,41 @@ captures AVI/images, traces/profilage, CLI, hostfs, fast-load et auto-frappe.
 | `kernel.cpp` | Cœur 0 (clavier USB, son HDMI, Wi-Fi, cadence 50 Hz, arrêt Ctrl+Alt+Fin) et cœur 1 (émulation), affichage `pixels=` / `couleurs=` | Motifs repris de circle-stdlib `samples/03-stdio-fatfs` (application, SD, stdio) et `include/circle_stdlib_app.h` (`CStdlibAppNetwork`, démarrage du Wi-Fi), Circle `doc/multicore.txt` (`CMultiCoreSupport`), Circle `sample/08-usbkeyboard` (clavier brut, branchement à chaud), Circle `sample/34-sounddevices` (son HDMI en file d'attente) ; table clavier = `qwerty_tab` de Phosphoric `src/io/keyboard.c` (d'après Oricutron), transposée en codes HID USB ; touches F5 / Maj+F5 / F8 comme Phosphoric `main.c` ; rapport HID brut transmis à LOCI comme `loci_sync_kbd_from_sdl` |
 | `Makefile` | Construction de `kernel.img` | Repris de circle-stdlib `samples/03-stdio-fatfs/Makefile` |
 | `sdcard/cmdline.txt`, `sdcard/config.txt`, `sdcard/oric.cfg`, `sdcard/wpa_supplicant.conf` | Options de démarrage, modèle de configuration Wi-Fi | Écrits pour le port (options Circle documentées dans `doc/cmdline.txt` de Circle) |
+| `faire_archive.sh`, `sdcard/LISEZMOI.txt`, `sdcard/README.txt`, `sdcard/contenu.txt` | Archive d'une version publiée (installateurs, noyau, firmware de la Pi et Wi-Fi, modèles, `locirom`, licences, disquettes et cassettes du manifeste `contenu.txt` ; pas de ROM de l'Oric), notices en français et en anglais | Écrits pour le port |
+| `sdcard/installer.sh`, `sdcard/installer.ps1`, `sdcard/installer.cmd` | Installation de la carte depuis Linux, macOS, Raspberry Pi OS (sh) ou Windows (PowerShell) : format vérifié, copie, ROM de l'Oric téléchargées, réglages, mise à jour | Écrits pour le port |
 | `importer_phosphoric.sh` | Copie des fichiers de Phosphoric depuis un clone | Écrit pour le port |
 | `carte.sh` | Carte SD et clés USB de la Pi depuis la RPI 400 : liste, envoi vérifié, lecture, journal (curl, tftp-hpa) | Écrit pour le port |
 
 Versions validées : circle-stdlib `4fbab62` (2026-09-25), Circle `7a81e1b`
 (Step51.1.1), avec `arm-none-eabi-gcc` 12.2.1. circle-stdlib configuré
 `./configure -r 3 -o ARM_ALLOW_MULTI_CORE`.
+
+## Fichiers joints à l'archive (hors dépôt)
+
+Ni dans Git ni compilés : copiés dans l'archive par `faire_archive.sh`
+d'après `sdcard/contenu.txt` (source et SHA-256 de chacun), gardés dans
+`contenu/`. Tous ont démarré au banc natif (Phosphoric 2.31.25).
+
+| Fichier sur la carte | Contenu | Auteur, licence | Origine |
+|---|---|---|---|
+| `oric/loci/basic11b.rom`, `microdis.rom` | ROM de l'Atmos (BASIC 1.1b) et du Microdisc | © Tangerine / Oric ; **non jointes** : téléchargées par l'installateur, SHA-256 vérifié | <https://github.com/jedeoric/basic> (`original/`), <https://github.com/MiSTer-devel/Oric_MiSTer> et <https://github.com/sockitfpga/Oric_Sockit> (`rtl/rom/`), commits fixés dans `installer.sh` |
+| `oric/loci/cpa-en.dsk`, `oric/usb/cpa/*.dsk` | CP/A V0.9.3, disquette système et disquettes examples, anim, logo, notes, project (anglais) | © Pierre, MIT (`licences/cpa-MIT.txt`) | <https://github.com/drpsy77/cpa-oric/releases/tag/V0.9.3> |
+| `oric/loci/locifm.tap` | LOCI File Manager v2.0.1 | © Xander Mol, GPL-3.0 | <https://github.com/xahmol/locifilemanager-v2> |
+| `oric/loci/sedoric3.dsk` | Sedoric 3.0, disquette vierge (écran : « © 1999 Rhetoric Software ») | Oric International, puis Ray McLaughlin ; diffusée librement par la communauté | Oricutron de la RPI 400 |
+| `oric/usb/dsk/1337.dsk` | 1337 | Defence Force, gratuit | Oricutron de la RPI 400 |
+| `oric/usb/dsk/pulsoids.dsk`, `zebulon.dsk`, `magnetix.dsk`, `dpanic.dsk`, `zipnzap.dsk`, `tetrisgb.dsk` | Pulsoids (2002), Zebulon (1992), Magnetix (1994), Don't Panic (1992), Zip'n'Zap, Tetris GB | Jonathan Bristow (Twilighte, JCB, Mirage Software), diffusés gratuitement | Oricutron de la RPI 400 |
+| `oric/usb/dsk/buggyboy.dsk`, `quintess.dsk` | Démonstrations (« 64k intro », Quintessential de VIP) | leurs auteurs, diffusion gratuite | Oricutron de la RPI 400 |
+| `oric/usb/dsk/pd1to50.dsk` | Bibliothèque de 72 programmes du domaine public (Sedoric) | domaine public | Oricutron de la RPI 400 |
+| `oric/usb/tap/edge-a.tap`, `edge-b.tap` | Edge pour Oric, séries A et B (16 niveaux chacune) | © 2017 Drpsy (Pierre, auteur de ce dépôt) et TotoShampoin ; joints par leur auteur | <https://github.com/drpsy77/Oric-Edge-complete> (`EdgeV3.0/BUILD`, commit fb1c68a) ; sources de la V2.0 sous GPL-3.0 : <https://github.com/drpsy77/ORIC> |
+| `oric/usb/tap/oricium.tap`, `4kkong.tap` | Oricium 1.2, 4K Kong | Defence Force, gratuits | cpa-oric `archives/`, Oricutron de la RPI 400 |
+| `oric/usb/tap/im.tap`, `stormlord.tap`, `tol-demo.tap` | Impossible Mission (2010), Stormlord (2010), Times of Lore (démo) | Twilighte (Defence Force), gratuits | Oricutron de la RPI 400 |
+| `oric/usb/tap/godilloric.tap` | Godilloric | son auteur, diffusion gratuite | Oricutron de la RPI 400 |
+
+Les jeux commerciaux des années 1980 présents dans ces dossiers (Xenon,
+Zorgons, Krillys...) sont écartés : seuls des titres que leurs auteurs
+diffusent gratuitement sont joints. Ce classement vient des écrans de titre
+et de la mémoire de la communauté : à confirmer titre par titre avant une
+diffusion large — ce n'est pas un avis juridique.
 
 ## Licences
 
