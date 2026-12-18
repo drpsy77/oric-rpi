@@ -60,7 +60,9 @@ What the card holds, as seen from the LOCI menu:
       locifm.tap      LOCI File Manager
   1: (the "USB stick", folder oric/usb on the card)
       dsk/            ten disks: 1337, Pulsoids, Zebulon, Magnetix,
-                      Don't Panic, Zip'n'Zap, Tetris, two demos, a
+                      Don't Panic, Zip'n'Zap, Tetris, a demo, the CEO
+                      NY2019 contest (ny2019: key 1, then eight
+                      programs, Oric Jewel is number 7), a
                       library of public-domain programs
       tap/            eight tapes: Edge (two packs of 16 levels, edge-a
                       then edge-b, much harder), Oricium, Impossible

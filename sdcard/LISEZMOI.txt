@@ -57,7 +57,9 @@ Ce que la carte contient, vu du menu de LOCI :
       locifm.tap      LOCI File Manager : gestionnaire de fichiers de LOCI
   1: (la « clé USB », dossier oric/usb de la carte)
       dsk/            dix disquettes : 1337, Pulsoids, Zebulon, Magnetix,
-                      Don't Panic, Zip'n'Zap, Tetris, deux démonstrations,
+                      Don't Panic, Zip'n'Zap, Tetris, une démonstration,
+                      le concours CEO NY2019 (ny2019 : touche 1, puis
+                      huit programmes, dont Oric Jewel au 7),
                       une bibliothèque de programmes du domaine public
       tap/            huit cassettes : Edge (deux séries de 16 niveaux,
                       edge-a puis edge-b, plus difficile), Oricium,

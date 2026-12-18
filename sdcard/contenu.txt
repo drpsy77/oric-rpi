@@ -17,7 +17,7 @@ oric/usb/dsk/magnetix.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/MAGNETIX.DS
 oric/usb/dsk/dpanic.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/DPANIC.DSK|4aa494711a811561d2a8397851d943ff6490b9fc4667ff15ac10a194d074bf7b
 oric/usb/dsk/zipnzap.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/ZipNZapE.dsk|1054f9371c32a259175d1642c84948b29205f8a862cb752165698b0f0a5a002b
 oric/usb/dsk/tetrisgb.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/TETRISGB.DSK|0e3cf002f00fdd117d9a293a95bf915c176583157158e952b603e327da6d1f33
-oric/usb/dsk/buggyboy.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/BuggyBoy.dsk|b6893b70fa11c77252b64b8a0b5e0bac3bbc2c06f28a2e82dba2acefcb4c2298
+oric/usb/dsk/ny2019.dsk|/home/pi/Documents/Oric/Oricutron/disks/NY2019_1.DSK|690257f4c62270809fb3228be273064d4f0bac75f867565dd739dff8df449655
 oric/usb/dsk/quintess.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/Quintessential.dsk|f51faf3482536e0cee417b84a1e2a876ff65ae0d03957933a8f50aa8e39d0be1
 oric/usb/dsk/pd1to50.dsk|/home/pi/Documents/Oricutron_rpi_v12/disks/PD1TO50.DSK|29388e38636a4aada8083323eae6c0f7a8776a0fbfbd2ffdc253e4ac77e11d88
 # --- oric/usb/tap : jeux sur cassette ---

@@ -13,7 +13,7 @@ Le contenu de la carte SD pour transformer une **Raspberry Pi 3B+** ou une **Ras
 
 L'installateur vérifie le format de la carte (il ne formate jamais ; une carte mal formatée se refait avec Raspberry Pi Imager, « Effacer »), télécharge les deux ROM de l'Oric (non fournies, droits d'auteur ; empreintes vérifiées) et, relancé sur une carte installée, la met à jour sans toucher aux réglages ni aux disquettes. `sh installer.sh --cpa` (`installer.cmd -cpa`) : démarrage sur [CP/A](https://github.com/drpsy77/cpa-oric).
 
-Sur la carte : Sedoric 3 (disquette vierge), CP/A V0.9.3 et LOCI File Manager dans la mémoire de LOCI ; dix disquettes (1337, Pulsoids, Zebulon, Magnetix, Don't Panic, Zip'n'Zap, Tetris, démonstrations, programmes du domaine public), huit cassettes (Edge en deux séries de 16 niveaux, Oricium, Impossible Mission, Stormlord, 4K Kong, Times of Lore, Godilloric) et les autres disquettes de CP/A sur la « clé ».
+Sur la carte : Sedoric 3 (disquette vierge), CP/A V0.9.3 et LOCI File Manager dans la mémoire de LOCI ; dix disquettes (1337, Pulsoids, Zebulon, Magnetix, Don't Panic, Zip'n'Zap, Tetris, une démonstration, le disque 1 du concours CEO NY2019 avec Oric Jewel, programmes du domaine public), huit cassettes (Edge en deux séries de 16 niveaux, Oricium, Impossible Mission, Stormlord, 4K Kong, Times of Lore, Godilloric) et les autres disquettes de CP/A sur la « clé ».
 
 Arrêt : **Ctrl+Alt+Fin**, puis débrancher quand le message l'indique. Détails dans `LISEZMOI.txt` (français) et `README.txt` (anglais) de l'archive.
 
@@ -45,7 +45,7 @@ Même SoC (BCM2710) et même noyau `kernel8-32.img` que la 3B+. À prévoir : un
 
 circle-stdlib 4fbab62 (Circle Step51.1.1), `-r 3 -o ARM_ALLOW_MULTI_CORE`, réglages de `preparer_circle.sh` (exFAT, `connect` de circle-newlib), pilote Wi-Fi recompilé avec les en-têtes de circle-newlib ; arm-none-eabi-gcc 12.2.1. Archive faite par `sh faire_archive.sh 0.2`.
 
-SHA-256 de l'archive : `29283f3d949353459909f75bd11d42736d391b880a4beaf579687f22aae08348`
+SHA-256 de l'archive : `e527457e9cd2542f3985f78e34b9fa93efe247c64998be13825455aa2ea33f24`
 
 Licences : oric-rpi et Phosphoric EUPL-1.2, Circle et circle-stdlib GPL-3.0, CP/A MIT (textes dans `carte/licences/`) ; LOCI File Manager GPL-3.0 (Xander Mol) ; les jeux appartiennent à leurs auteurs, qui les diffusent gratuitement (liste dans `SOURCES.md`).
 
