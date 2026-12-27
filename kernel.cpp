@@ -104,6 +104,16 @@
 #define MAX_SAMPLES     1024                        // > 882 (44,1 kHz / 50)
 #define SOUND_QUEUE_MS  100
 #define CHUNK_WORDS     (384 * 10)                  // bloc du son HDMI : 1920 échantillons stéréo
+// Appareil USB en panne : au-delà de USB_LONG_MAX appels de plus de
+// USB_LONG_US, à moins de USB_SUITE_US l'un de l'autre, un seul appel toutes
+// les USB_PAUSE_US (UpdateKeyboard)
+#define USB_LONG_US     50000
+#define USB_LONG_MAX    5
+#define USB_SUITE_US    1000000
+#define USB_PAUSE_US    10000000
+
+#define PRIME_MAX_US    2000000                     // remplissage du son au démarrage, au plus
+
 #define SOUND_TARGET    (3 * 882)                   // réserve moyenne visée : ~60 ms
 #define MAX_CORRECTION_US 200                       // ±1 % au plus
 #define STATS_FRAMES    500                         // mesure toutes les 10 s
@@ -179,6 +189,7 @@ CKernel::CKernel (void)
 	m_pNTPDaemon (0),
 	m_nClockCheck (0),
 	m_bClockSet (false),
+	m_nUSBLong (0), m_nUSBLongAt (0), m_bUSBSpaced (false),
 	m_pKeyboard (0),
 	m_pMouse (0),
 	m_nMouseButtons (0),
@@ -545,6 +556,14 @@ void CKernel::WebStatus (CString *pHTML)
 		pHTML->Append (Ligne);
 	}
 
+	if (k->m_bUSBSpaced)
+	{
+		Ligne.Format ("<tr><th>USB</th><td class=\"monte\">un appareil ne démarre pas "
+			      "(clé en panne ?) : le retirer ; nouvel essai toutes les %u s</td></tr>",
+			      USB_PAUSE_US / 1000000);
+		pHTML->Append (Ligne);
+	}
+
 	Ligne.Format ("<tr><th>Processeur</th><td>%u MHz (maximum %u), %u °C</td></tr>",
 		      CMachineInfo::Get ()->GetClockRate (CLOCK_ID_ARM) / 1000000,
 		      k->m_CPUThrottle.GetMaxClockRate () / 1000000,
@@ -775,6 +794,7 @@ CStdlibApp::TShutdownMode CKernel::Run (void)
 	unsigned nWritten = 0;			// trames dont le son est parti
 	unsigned nDeadline = CTimer::GetClockTicks ();
 	unsigned nLastFlush = nDeadline;
+	unsigned nPrimeStart = nDeadline;
 	bool bPrimed = m_pSound == 0;		// file du son remplie au démarrage
 	unsigned nShortWrites = 0;		// écritures refusées d'affilée (file pleine)
 	unsigned nLevelSum = 0, nLevelCount = 0;
@@ -896,7 +916,10 @@ CStdlibApp::TShutdownMode CKernel::Run (void)
 		if (!bPrimed)
 		{
 			// Démarrage : trames sans attendre jusqu'à la réserve de son
-			if (m_pSound->GetQueueFramesAvail () >= SOUND_TARGET)
+			// (PRIME_MAX_US au plus : si l'Oric est trop lent pour la
+			// remplir, les retards doivent être notés au journal)
+			if (   m_pSound->GetQueueFramesAvail () >= SOUND_TARGET
+			    || CTimer::GetClockTicks () - nPrimeStart > PRIME_MAX_US)
 			{
 				bPrimed = true;
 				nDeadline = CTimer::GetClockTicks ();
@@ -1077,7 +1100,35 @@ void CKernel::UpdateKeyboard (void)
 		return;
 	}
 
+	// Une clé en panne (port jamais actif) : Circle réinitialise le port,
+	// attend 100 ms, et le port signale aussitôt un nouveau changement. Un
+	// tel appel entre deux trames ramenait l'Oric à 8 trames par seconde
+	// (27/12/2026).
+	unsigned nStart = CTimer::GetClockTicks ();
+	if (m_bUSBSpaced && nStart - m_nUSBLongAt < USB_PAUSE_US)
+	{
+		return;
+	}
 	boolean bUpdated = mUSBHCI.UpdatePlugAndPlay ();
+	unsigned nEnd = CTimer::GetClockTicks ();
+	if (nEnd - nStart > USB_LONG_US)
+	{
+		m_nUSBLong = nStart - m_nUSBLongAt < USB_SUITE_US ? m_nUSBLong + 1 : 1;
+		m_nUSBLongAt = nEnd;
+		if (!m_bUSBSpaced && m_nUSBLong >= USB_LONG_MAX)
+		{
+			m_bUSBSpaced = true;
+			JournalPrintf ("USB : un appareil ne demarre pas (cle en panne ?), le retirer ; "
+				       "nouvel essai toutes les %u s\n", USB_PAUSE_US / 1000000);
+		}
+	}
+	else if (m_bUSBSpaced)
+	{
+		m_bUSBSpaced = false;		// appareil retiré, ou enfin en marche
+		m_nUSBLong = 0;
+		JournalPrintf ("USB : appareil en panne retire ou reparti, surveillance normale\n");
+	}
+
 	if (bUpdated)
 	{
 		ClesUSBMiseAJour (true);	// clés USB branchées ou retirées, LOCI informé

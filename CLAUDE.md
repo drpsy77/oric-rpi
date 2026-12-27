@@ -331,6 +331,16 @@ activité la plus longue du cœur 0, MHz, °C, état du firmware),
   `s_loci_ecrit`, `disk_modified` étant remis à faux). Vérifié au banc natif
   (`COPY` sous CP/A : `.dsk` intact, écritures notées). Point 10 de
   `docs/phosphoric-f8.md`.
+- **Appareil USB en panne** (27/12/2026) : clé branchée dont le port ne
+  s'active jamais (« usbhub: Port 2 is not enabled » toutes les 117 ms) :
+  `UpdatePlugAndPlay` de Circle réinitialise le port, attend 100 ms, et
+  recommence au changement suivant ; fait entre deux trames, il ramenait
+  l'Oric à ~8 trames par seconde, sans rien sur la page d'état. Depuis,
+  `UpdateKeyboard` : après 5 appels longs (> 50 ms) de suite, un appel
+  toutes les 10 s (les autres branchements attendent autant), ligne « USB »
+  au journal et sur la page d'état ; retour à la normale au premier appel
+  court. Remplissage du son au démarrage limité à 2 s : les retards sont
+  notés même si l'Oric est trop lent pour la réserve.
 - **Ordonnanceur** : `CStdlibAppNetwork` crée un `CScheduler`, cœur 0
   seulement. circle-newlib y rend la main dans les sockets **et dans
   `_close`** : d'où `netrelay.cpp`, qui exécute ces appels du cœur 1 sur le

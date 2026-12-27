@@ -118,6 +118,12 @@ private:
 	unsigned m_nClockCheck;				// dernier contrôle du fuseau
 	bool m_bClockSet;
 
+	// Appareil USB qui ne démarre pas : Circle relance son port sans fin,
+	// 100 ms à chaque fois ; appels espacés (UpdateKeyboard)
+	unsigned m_nUSBLong;				// appels longs rapprochés
+	unsigned m_nUSBLongAt;				// fin du dernier (GetClockTicks)
+	bool m_bUSBSpaced;				// un appel toutes les USB_PAUSE_US
+
 	CUSBKeyboardDevice * volatile m_pKeyboard;
 	CMouseDevice * volatile m_pMouse;
 
