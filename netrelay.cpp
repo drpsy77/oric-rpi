@@ -21,11 +21,23 @@
 // FRAME_BUFFER_SIZE ») : le cœur 0 ne lit que si la file a cette place. File
 // pleine, il ne lit plus et la fenêtre TCP retient l'émetteur.
 //
+// Émission groupée : le modem écrit octet par octet, et Circle fait un paquet
+// de chaque send. Le cœur 0 attend donc un court silence avant d'envoyer
+// (voir TX_SILENCE_US) : un paquet par salve de l'Oric.
+//
+// Coupure : l'envoi n'attend jamais (MSG_DONTWAIT). La file d'émission de
+// Circle garde chaque octet jusqu'à son acquit ; elle est repérée au premier
+// envoi de la connexion (__wrap de CNetBufferQueue::Enqueue). Rien d'acquitté
+// depuis TX_STALL_US : connexion coupée, le modem répond NO CARRIER et REMOTE
+// (CP/A) rappelle seul.
+//
 #include "netrelay.h"
 #include "mdns.h"
 #include "journal.h"
 
 #include <circle/multicore.h>
+#include <circle/net/netbuffer.h>
+#include <circle/net/netbufferqueue.h>
 #include <circle/netdevice.h>
 #include <circle/sched/task.h>
 #include <circle/string.h>
@@ -59,6 +71,22 @@ static bool IsSocket (int fd)
 #define RX_SIZE		8192	// puissances de 2
 #define TX_SIZE		4096
 
+// Envoi de la file d'émission : après TX_SILENCE_US sans nouvel octet, ou dès
+// TX_GROUP octets, ou TX_MAX_US après le premier octet vu (flot continu). Le
+// 29/12/2026, console à distance de CP/A : un paquet par octet, des paquets
+// manquants dans ces rafales, et Circle ne renvoie qu'après 1 s, puis 2 s.
+#define TX_SILENCE_US	2000
+#define TX_MAX_US	20000
+#define TX_GROUP	512
+
+// Coupure : Circle renvoie un paquet perdu 1, 3, 7 puis 15 s après son
+// départ ; une panne brève du réseau (~7 s en Wi-Fi) est donc rattrapée avant.
+// Au-delà de TX_PENDING octets non acquittés, la suite reste dans la file du
+// relais. Le 29/12/2026, le Send de Circle, qui attend sous 64 Ko, a arrêté le
+// cœur 0 (et l'Oric) jusqu'à 36 min.
+#define TX_STALL_US	16000000
+#define TX_PENDING	32768
+
 struct TStream
 {
 	volatile bool bActive;		// le cœur 0 lit et envoie (connexion établie)
@@ -73,6 +101,13 @@ struct TStream
 	volatile unsigned nTxIn, nTxOut;
 	volatile int nTxErrno;		// échec d'un envoi, rendu au write suivant
 	unsigned char Tx[TX_SIZE];
+	bool bTxWaiting;		// cœur 0 : des octets attendent le silence
+	unsigned nTxSeen;		// nTxIn au dernier passage
+	unsigned nTxFirst, nTxLast;	// heure du premier octet vu, du dernier (µs)
+	CNetBufferQueue *pCircleQueue;	// cœur 0 : octets non acquittés (0 : pas d'envoi)
+	unsigned nTxAcked;		// octets acquittés au dernier passage
+	unsigned nTxProgress;		// heure du dernier acquit, ou file vide (µs)
+	unsigned nTxChecked;		// heure du dernier passage (µs)
 };
 static TStream *s_pStream[MAX_FDS];
 static unsigned s_nActiveStreams;	// cœur 0
@@ -224,15 +259,98 @@ static void StreamStart (int fd)
 	p->nRxErrno = 0;
 	p->nTxIn = p->nTxOut = 0;
 	p->nTxErrno = 0;
+	p->bTxWaiting = false;
+	p->pCircleQueue = 0;
 	DataMemBarrier ();
 	p->bActive = true;
 	s_nActiveStreams++;
 }
 
+// File d'émission de Circle (CTCPConnection::m_TxQueue, privée) : repérée
+// pendant le premier envoi d'une connexion, oubliée quand Circle la détruit.
+// Le send peut attendre un verrou et laisser passer d'autres tâches : le
+// paquet doit contenir les octets envoyés.
+static TStream *s_pCapture;
+static const unsigned char *s_pCaptureData;
+static unsigned s_nCaptureLen;
+
+extern "C"
+{
+void __real__ZN15CNetBufferQueue7EnqueueEP10CNetBuffer (CNetBufferQueue *pQueue,
+							CNetBuffer *pBuffer);
+void __wrap__ZN15CNetBufferQueue7EnqueueEP10CNetBuffer (CNetBufferQueue *pQueue,
+							CNetBuffer *pBuffer)
+{
+	if (   s_pCapture != 0
+	    && CMultiCoreSupport::ThisCore () == 0
+	    && CurrentExecutionLevel () == TASK_LEVEL
+	    && pBuffer->GetLength () > 0
+	    && pBuffer->GetLength () <= s_nCaptureLen
+	    && memcmp (pBuffer->GetPtr (), s_pCaptureData, pBuffer->GetLength ()) == 0)
+	{
+		s_pCapture->pCircleQueue = pQueue;
+		s_pCapture = 0;
+	}
+	__real__ZN15CNetBufferQueue7EnqueueEP10CNetBuffer (pQueue, pBuffer);
+}
+
+// Un destructeur rend « this » (ABI ARM)
+void *__real__ZN15CNetBufferQueueD1Ev (CNetBufferQueue *pQueue);
+void *__wrap__ZN15CNetBufferQueueD1Ev (CNetBufferQueue *pQueue)
+{
+	for (int fd = 0; fd < MAX_FDS; fd++)
+	{
+		if (s_pStream[fd] != 0 && s_pStream[fd]->pCircleQueue == pQueue)
+		{
+			s_pStream[fd]->pCircleQueue = 0;
+		}
+	}
+	return __real__ZN15CNetBufferQueueD1Ev (pQueue);
+}
+}
+
+// Octets envoyés que l'autre côté n'a pas acquittés
+static unsigned StreamPending (TStream *p)
+{
+	return p->pCircleQueue != 0 ? p->pCircleQueue->GetBytesQueued () : 0;
+}
+
+// Cœur 0 : plus rien d'acquitté depuis TX_STALL_US ? Tant que la boucle du
+// cœur 0 est elle-même arrêtée (plus de 1 s), le réseau l'est aussi : ce temps
+// ne compte pas.
+static bool StreamStalled (TStream *p)
+{
+	unsigned nNow = CTimer::GetClockTicks ();
+	unsigned nPending = StreamPending (p);
+	unsigned nAcked = p->nTxOut - nPending;
+	if (nPending == 0 || nAcked != p->nTxAcked || nNow - p->nTxChecked > 1000000)
+	{
+		p->nTxAcked = nAcked;
+		p->nTxProgress = nNow;
+	}
+	p->nTxChecked = nNow;
+	return nNow - p->nTxProgress >= TX_STALL_US;
+}
+
+// Cœur 0 : coupure vue du modem : fin de la connexion en lecture (NO CARRIER
+// tout de suite), erreur en écriture. Le modem ferme ensuite la socket.
+static void StreamCut (int fd, TStream *p)
+{
+	JournalPrintf ("Relais : fd %d coupee, rien d'acquitte depuis %u s (%u octets en attente)\n",
+		       fd, TX_STALL_US / 1000000, StreamPending (p));
+	p->nTxErrno = ETIMEDOUT;
+	if (!p->bRxEnd)
+	{
+		p->nRxErrno = 0;
+		DataMemBarrier ();
+		p->bRxEnd = true;
+	}
+}
+
 // Cœur 0 : envoie ce que le cœur 1 a mis dans la file d'émission
 static void StreamSend (int fd, TStream *p)
 {
-	while (p->nTxErrno == 0)
+	while (p->nTxErrno == 0 && StreamPending (p) < TX_PENDING)
 	{
 		unsigned nOut = p->nTxOut;
 		unsigned nCount = p->nTxIn - nOut;
@@ -246,7 +364,11 @@ static void StreamSend (int fd, TStream *p)
 		{
 			nCount = TX_SIZE - nPos;
 		}
-		int nResult = __real_send (fd, p->Tx + nPos, nCount, 0);
+		s_pCaptureData = p->Tx + nPos;
+		s_nCaptureLen = nCount;
+		s_pCapture = p->pCircleQueue == 0 ? p : 0;
+		int nResult = __real_send (fd, p->Tx + nPos, nCount, MSG_DONTWAIT);
+		s_pCapture = 0;
 		if (nResult < 0)
 		{
 			p->nTxErrno = errno != 0 ? errno : EPIPE;
@@ -255,6 +377,40 @@ static void StreamSend (int fd, TStream *p)
 		DataMemBarrier ();
 		p->nTxOut = nOut + nResult;
 	}
+}
+
+// Cœur 0 : la file d'émission est-elle à envoyer maintenant ?
+static bool StreamSendDue (TStream *p)
+{
+	unsigned nIn = p->nTxIn;
+	unsigned nCount = nIn - p->nTxOut;
+	if (nCount == 0)
+	{
+		p->bTxWaiting = false;
+		return false;
+	}
+
+	unsigned nNow = CTimer::GetClockTicks ();
+	if (!p->bTxWaiting)
+	{
+		p->bTxWaiting = true;
+		p->nTxSeen = nIn;
+		p->nTxFirst = p->nTxLast = nNow;
+	}
+	else if (nIn != p->nTxSeen)
+	{
+		p->nTxSeen = nIn;
+		p->nTxLast = nNow;
+	}
+
+	if (   nCount < TX_GROUP
+	    && nNow - p->nTxLast < TX_SILENCE_US
+	    && nNow - p->nTxFirst < TX_MAX_US)
+	{
+		return false;
+	}
+	p->bTxWaiting = false;
+	return true;
 }
 
 // Cœur 0 : lit un segment s'il y a de la place pour lui
@@ -296,7 +452,14 @@ static void ServiceStreams (void)
 			// send et recv ne peuvent attendre ici que le verrou de la
 			// table des fichiers de circle-newlib, tenu par _open
 			unsigned nStart = CTimer::GetClockTicks ();
-			StreamSend (fd, p);
+			if (StreamSendDue (p))
+			{
+				StreamSend (fd, p);
+			}
+			if (p->nTxErrno == 0 && StreamStalled (p))
+			{
+				StreamCut (fd, p);
+			}
 			NoteSlow ("send (file d'emission)", fd, nStart);
 			nStart = CTimer::GetClockTicks ();
 			StreamReceive (fd, p);

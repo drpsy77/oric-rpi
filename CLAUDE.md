@@ -389,6 +389,38 @@ activité la plus longue du cœur 0, MHz, °C, état du firmware),
   et envoie la file de 4 Ko remplie par le cœur 1 ; `poll`/`read`/`write` du
   cœur 1 ne voient que les files (un écrivain, un lecteur, `DataMemBarrier`).
   `close` : le cœur 0 envoie le reste puis ferme.
+- **Émission groupée (29/12/2026)** :
+  `StreamSendDue` (`netrelay.cpp`) n'envoie la file qu'après 2 ms sans nouvel
+  octet, ou dès 512 octets, ou 20 ms après le premier (`TX_SILENCE_US`,
+  `TX_GROUP`, `TX_MAX_US`). Avant : un `send`, donc un paquet, par octet du
+  modem (Circle n'a pas de Nagle). Mesuré sur la RPI 400 (3B+ en Ethernet,
+  RPI 400 en Wi-Fi) : 25 634 octets en 12 568 paquets, des paquets manquants
+  (lieu de la perte non établi ; ping sans perte), et Circle ne renvoie
+  qu'après 1 s (`MIN_RTO`), délai doublé à chaque échéance jusqu'à 120 s
+  (`MAX_RTO`) : arrêts de 1 à 3 s de la console à distance, « attente
+  dépassée » et « trame refusée » dans le journal de `cpa-remote`.
+- **Coupure d'une connexion muette (29/12/2026)** : le 29/12, de 10 h 43 à
+  19 h 11, le `Send` de Circle a arrêté le cœur 0, donc l'Oric, jusqu'à
+  36 min d'un coup (« Relais : send (file d'emission) fd 4 en 2159996 ms ») :
+  délai de renvoi monté à 120 s, 64 Ko non acquittés
+  (`TCP_CONFIG_TX_THRESHOLD`), attente sans limite. Désormais `StreamSend`
+  n'attend plus (`MSG_DONTWAIT`, 32 Ko non acquittés au plus, `TX_PENDING`), et
+  `StreamStalled` coupe après 16 s sans aucun acquit (`TX_STALL_US` ; Circle
+  renvoie à 1, 3, 7 et 15 s, une panne de ~7 s est rattrapée avant) :
+  « Relais : fd N coupee » au journal, NO CARRIER, puis rappel de REMOTE.
+  Les octets non acquittés se lisent dans `CTCPConnection::m_TxQueue`
+  (privée), repérée au premier envoi par `--wrap` de
+  `CNetBufferQueue::Enqueue` et oubliée par celui du destructeur (Makefile) :
+  à revoir si Circle change. Reste possible : une liaison très lente mais qui
+  avance n'est pas coupée.
+- Émission groupée **en service sur la 3B+ (29/12/2026, 20:44)** : ~25
+  octets par paquet au lieu de 2, 0,3 % de paquets dans le désordre au lieu
+  de 3 %, aucune attente dépassée dans les premières minutes (`ss -tinm
+  "( sport = :2324 )"` sur la RPI 400, journal de `cpa-remote`). Gain sur les
+  arrêts à confirmer sur une nuit : l'ancien noyau s'était calmé de
+  lui-même vers 19:30 (76 attentes en 10 min, puis 0 à 10), sans cause connue.
+  Coupure : logique essayée à part (code extrait, horloge simulée), pas
+  encore déclenchée sur la 3B+.
 - ACIA du modem (`--loci`, picowifi en $0380) : contre-pression (un octet,
   le suivant reste dans le modem) et sans cadence par Phosphoric lui-même
   (2.31.22, 2.31.24) ; `+++` reconnu sur une ligne calme (2.31.20, garde en
@@ -671,3 +703,19 @@ que l'émulateur fait moins bien est à remonter à bmarty.
    disquette montée ; lecture d'une disquette montée par `carte.sh lire`.
    Le journal ne notait que les 1000 premiers retards (13 h de vitrine le
    22/11) : résumé de chaque heure ajouté (`HourSummary`, 24/11/2026).
+16. **Attentes de la console à distance** (29/12/2026) : émission groupée et
+   coupure d'une connexion muette (`netrelay.cpp`, voir Points techniques),
+   en service depuis le 29/12 à 20:44. Reste à faire :
+   - compter les attentes d'une nuit, sur la RPI 400 :
+     `journalctl -u cpa-remote --since "2026-12-29 20:45" -o cat | grep -c
+     "attente dépassée"` ; avec l'ancien noyau, ~600 par heure la nuit du 28
+     au 29, mais 0 à 10 par 10 min le 29 de 19:30 à 20:40, sans cause connue ;
+   - chercher « Relais : fd N coupee » et « Relais : send » dans
+     `sh carte.sh journal` ; la coupure n'a pas encore servi en vrai (essai
+     possible : arrêter le Wi-Fi de la RPI 400 plus de 16 s pendant REMOTE) ;
+   - s'il reste des attentes : trouver où les paquets se perdent (Wi-Fi de la
+     RPI 400, box, Circle) ; la RPI 400 est en Wi-Fi, la 3B+ en Ethernet, un
+     câble sur la RPI 400 trancherait ;
+   - non traité : le délai de renvoi de Circle double à chaque perte et ne
+     redescend qu'à l'acquit d'un paquet jamais renvoyé (jusqu'à 120 s,
+     `retranstimeoutcalc.cpp`). À signaler à l'auteur de Circle ? (Pierre)

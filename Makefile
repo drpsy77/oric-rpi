@@ -48,6 +48,10 @@ NETRELAY_WRAP = socket connect bind listen accept getsockname getsockopt \
 		setsockopt recv send poll getaddrinfo _read _write _close _fcntl \
 		_open
 LDFLAGS += $(foreach f,$(NETRELAY_WRAP),--wrap=$(f))
+# CNetBufferQueue::Enqueue et son destructeur : file d'émission TCP de Circle,
+# pour voir les octets non acquittés (netrelay.cpp, « Coupure »)
+LDFLAGS += --wrap=_ZN15CNetBufferQueue7EnqueueEP10CNetBuffer \
+	   --wrap=_ZN15CNetBufferQueueD1Ev
 
 # Réécriture des disquettes de LOCI par Phosphoric (cœur 1, stdio) neutralisée :
 # celle du port (cœur 2) la remplace (disquette.c, « Réécriture de LOCI »)

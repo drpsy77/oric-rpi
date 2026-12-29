@@ -75,6 +75,17 @@ cœur 1 dépose dans une file de 4 Ko ; `poll`, `read` et `write` du modem ne
 consultent que ces files. File de réception pleine, le cœur 0 ne lit plus et
 la fenêtre TCP retient l'émetteur.
 
+Le modem écrit octet par octet, et Circle fait un paquet de chaque `send` : le
+cœur 0 attend donc 2 ms sans nouvel octet avant d'envoyer la file (ou 512
+octets, ou 20 ms après le premier). Une trame de 64 octets de la console à
+distance part en 5 paquets environ, un par interruption de l'Oric, au lieu de
+64. Un paquet perdu coûte au moins 1 s : c'est le délai de renvoi minimal de
+Circle.
+
+L'envoi n'arrête jamais le cœur 0. Si l'autre côté n'acquitte plus rien pendant
+16 s, le relais coupe la connexion : le modem répond NO CARRIER et REMOTE
+rappelle seul.
+
 ## Étapes
 
 1. Journal `oric/journal.txt` et émulation sur le cœur 1 (sans réseau) :
