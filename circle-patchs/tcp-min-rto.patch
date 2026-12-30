@@ -1,0 +1,14 @@
+diff --git a/lib/net/retranstimeoutcalc.cpp b/lib/net/retranstimeoutcalc.cpp
+--- a/lib/net/retranstimeoutcalc.cpp
++++ b/lib/net/retranstimeoutcalc.cpp
+@@ -26,7 +26,9 @@
+ //#define RTO_DEBUG
+ 
+ #define INITIAL_RTO		(3 * HZ)	// cannot return to 3 secs on data phase, so start with it
+-#define MIN_RTO			(1 * HZ)
++// [oric-rpi] 300 ms instead of 1 s (RFC 6298 2.4; Linux uses 200 ms): on a
++// local network each lost packet stopped the remote console for a second.
++#define MIN_RTO			(3 * HZ / 10)
+ #define MAX_RTO			(120 * HZ)
+ 
+ #define CLEAR_SRTT_AFTER	3		// retransmissions

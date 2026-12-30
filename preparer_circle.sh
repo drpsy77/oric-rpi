@@ -1,6 +1,6 @@
 #!/bin/sh
 # preparer_circle.sh — Réglages du port dans circle-stdlib (FatFs de Circle,
-# connect de circle-newlib)
+# connect de circle-newlib, délai de renvoi TCP de Circle)
 #
 # Usage : sh preparer_circle.sh [dossier_circle_stdlib]
 #   défaut : /home/pi/Projets/circle-stdlib
@@ -24,6 +24,10 @@
 # cœur 0 (Pi figée le 04/12/2026, appel du modem abandonné après 15 s par
 # netrelay.cpp). Le verrou n'est plus tenu que pour trouver la socket.
 # Ensuite : make dans circle-stdlib, puis le pilote Wi-Fi (CLAUDE.md).
+#
+# libs/circle/lib/net/retranstimeoutcalc.cpp (circle-patchs/tcp-min-rto.patch) :
+# délai minimal avant de renvoyer un paquet TCP perdu, 1 s -> 0,3 s (chaque
+# perte arrêtait la console à distance une seconde).
 set -eu
 
 STDLIB=${1:-/home/pi/Projets/circle-stdlib}
@@ -46,18 +50,26 @@ CHANGE=0
 regle FF_FS_EXFAT 0 1
 regle FF_USE_LABEL 0 1
 
-SOCKETIO=$STDLIB/libs/circle-newlib/libgloss/circle/socketio.cpp
-PATCH=$(cd "$(dirname "$0")" && pwd)/circle-patchs/socketio-connect.patch
-[ -f "$SOCKETIO" ] || { echo "$SOCKETIO introuvable"; exit 1; }
-if grep -q "\[oric-rpi\]" "$SOCKETIO"; then
-	echo "connect de circle-newlib : deja corrige"
-elif patch -d "$STDLIB/libs/circle-newlib" -p1 --dry-run < "$PATCH" > /dev/null; then
-	patch -d "$STDLIB/libs/circle-newlib" -p1 < "$PATCH" > /dev/null
-	echo "connect de circle-newlib : corrige"
-	CHANGE=1
-else
-	echo "connect de circle-newlib : le patch ne s'applique pas ($PATCH)"; exit 1
-fi
+PATCHS=$(cd "$(dirname "$0")" && pwd)/circle-patchs
+
+# corrige nom dossier fichier patch : appliqué une fois (marque [oric-rpi])
+corrige () {
+	[ -f "$2/$3" ] || { echo "$2/$3 introuvable"; exit 1; }
+	if grep -q "\[oric-rpi\]" "$2/$3"; then
+		echo "$1 : deja corrige"
+	elif patch -d "$2" -p1 --dry-run < "$PATCHS/$4" > /dev/null; then
+		patch -d "$2" -p1 < "$PATCHS/$4" > /dev/null
+		echo "$1 : corrige"
+		CHANGE=1
+	else
+		echo "$1 : le patch ne s'applique pas ($PATCHS/$4)"; exit 1
+	fi
+}
+
+corrige "connect de circle-newlib" "$STDLIB/libs/circle-newlib" \
+	libgloss/circle/socketio.cpp socketio-connect.patch
+corrige "delai de renvoi TCP de Circle" "$STDLIB/libs/circle" \
+	lib/net/retranstimeoutcalc.cpp tcp-min-rto.patch
 
 if [ $CHANGE = 1 ]; then
 	echo "A faire : cd $STDLIB && make clean && make, puis le pilote Wi-Fi (CLAUDE.md)"

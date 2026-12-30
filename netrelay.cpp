@@ -79,8 +79,9 @@ static bool IsSocket (int fd)
 #define TX_MAX_US	20000
 #define TX_GROUP	512
 
-// Coupure : Circle renvoie un paquet perdu 1, 3, 7 puis 15 s après son
-// départ ; une panne brève du réseau (~7 s en Wi-Fi) est donc rattrapée avant.
+// Coupure : Circle renvoie un paquet perdu 0,3, 0,9, 2,1, 4,5 puis 9,3 s
+// après son départ (MIN_RTO à 0,3 s, circle-patchs/tcp-min-rto.patch) ; une
+// panne brève du réseau (~7 s en Wi-Fi) est donc rattrapée avant.
 // Au-delà de TX_PENDING octets non acquittés, la suite reste dans la file du
 // relais. Le 29/12/2026, le Send de Circle, qui attend sous 64 Ko, a arrêté le
 // cœur 0 (et l'Oric) jusqu'à 36 min.

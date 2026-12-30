@@ -62,7 +62,9 @@ modifiés sur ces disquettes depuis l'installation précédente (référence :
 Circle : `FF_FS_EXFAT 1` pour les clés USB en exFAT, `FF_USE_LABEL 1` ;
 et `connect` de circle-newlib, qui ne garde plus le verrou de la table des
 fichiers pendant l'attente : `circle-patchs/socketio-connect.patch`, alors
-`make` dans circle-stdlib suffit, `libwlan.a` n'est pas refait ; seules
+`make` dans circle-stdlib suffit, `libwlan.a` n'est pas refait ; délai minimal
+de renvoi TCP `MIN_RTO` 1 s → 0,3 s : `circle-patchs/tcp-min-rto.patch`, alors
+`make -C libs/circle/lib/net` suffit, puis le noyau ; seules
 modifications de circle-stdlib, notées dans le script). À refaire sur un clone
 neuf, avant `make` ; si elle est faite après, `make clean && make` (les
 structures de FatFs sont dans circle-newlib), pas besoin de `mrproper`.
@@ -406,7 +408,8 @@ activité la plus longue du cœur 0, MHz, °C, état du firmware),
   (`TCP_CONFIG_TX_THRESHOLD`), attente sans limite. Désormais `StreamSend`
   n'attend plus (`MSG_DONTWAIT`, 32 Ko non acquittés au plus, `TX_PENDING`), et
   `StreamStalled` coupe après 16 s sans aucun acquit (`TX_STALL_US` ; Circle
-  renvoie à 1, 3, 7 et 15 s, une panne de ~7 s est rattrapée avant) :
+  renvoie à 1, 3, 7 et 15 s, ou 0,3, 0,9, 2,1, 4,5 et 9,3 s avec `MIN_RTO` à
+  0,3 s, et renonce alors à 18,9 s ; une panne de ~7 s est rattrapée avant) :
   « Relais : fd N coupee » au journal, NO CARRIER, puis rappel de REMOTE.
   Les octets non acquittés se lisent dans `CTCPConnection::m_TxQueue`
   (privée), repérée au premier envoi par `--wrap` de
@@ -716,6 +719,22 @@ que l'émulateur fait moins bien est à remonter à bmarty.
    - s'il reste des attentes : trouver où les paquets se perdent (Wi-Fi de la
      RPI 400, box, Circle) ; la RPI 400 est en Wi-Fi, la 3B+ en Ethernet, un
      câble sur la RPI 400 trancherait ;
+   - mesuré le 29/12 au soir : encore des pauses de ~1 s après un paquet perdu
+     (`MIN_RTO` de Circle) ; au ping depuis la RPI 400, 3 pertes sur 4386 vers
+     la box, 4 sur 4383 vers la 3B+ (Wi-Fi de la RPI 400 suspect). 200 attentes
+     par 10 min = Oric figé ou absent : écarter ces heures du comptage ;
+   - **cause (29/12, 22:20) : Wi-Fi 2,4 GHz de la RPI 400**, 5,3 % de pertes
+     vers la box, 11 coupures du relais de 21:43 à 22:21 ; passée en 5 GHz
+     (`Freebox-FAMPGAR`) à 22:22 : 0 perte, aucune attente la première
+     minute. **Nuit du 29 au 30/12 : 0 attente de 0 h à 8 h** (427 à 629 par
+     heure la nuit d'avant), 3 paquets hors ordre sur 926 521. Les cycles de
+     1 à 2 s restants suivent un envoi de ~110 touches (temps de lecture par
+     le programme), sans rapport avec le réseau. Une coupure à 23:39
+     (`cyberlab.local` introuvable), rappel réussi à 23:40. Routeur
+     (Netgear, 10.0.0.1) en canal 1 et 44 ;
+   - `MIN_RTO` à 0,3 s : compilé le 29/12/2026, pas installé (utile
+     seulement si le réseau perd à nouveau des paquets) ; ancien noyau dans
+     `sauvegarde/kernel8-32-avant-min-rto.img` ;
    - non traité : le délai de renvoi de Circle double à chaque perte et ne
      redescend qu'à l'acquit d'un paquet jamais renvoyé (jusqu'à 120 s,
      `retranstimeoutcalc.cpp`). À signaler à l'auteur de Circle ? (Pierre)
